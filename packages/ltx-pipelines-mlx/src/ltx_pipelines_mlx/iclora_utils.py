@@ -113,6 +113,8 @@ def append_ic_lora_reference_video_conditionings(
     reference tokens sit on the same time axis as the target tokens. Defaulting to 24 fps
     here would drift the reference RoPE positions on every non-24 fps render.
 
+    Both ic-lora and lipdub loop one-frame references over the target's VAE-compatible frame count.
+
     Mirrors upstream ``ltx_pipelines.iclora_utils.append_ic_lora_reference_video_conditionings``,
     minus the ``tiling_config`` arg (our VAE encoder doesn't expose a tiled-encode
     entry point; tiled video VAE happens at the decoder side via streaming).
@@ -146,7 +148,9 @@ def append_ic_lora_reference_video_conditionings(
             # rather than encode a single latent frame at t=0, as ComfyUI's IC-LoRA
             # workflows do (RepeatImageBatch -> LTXAddVideoICLoRAGuide). Local extension:
             # upstream's reference loader takes videos only.
-            video = mx.repeat(video, 1 + 8 * ((num_frames - 1) // 8), axis=2)
+            loop_frames = 1 + 8 * ((num_frames - 1) // 8)
+            print(f"Reference {video_path} is a still image: looping it over {loop_frames} frames")
+            video = mx.repeat(video, loop_frames, axis=2)
         encoded_video = video_encoder.encode(video)
         _mx_eval(encoded_video)
 

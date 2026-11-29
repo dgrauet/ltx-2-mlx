@@ -150,7 +150,7 @@ def test_reference_positions_follow_the_target_frame_rate(captured_load, monkeyp
 
 
 @pytest.mark.parametrize(("num_frames", "looped"), [(25, 25), (30, 25), (1, 1)])
-def test_still_image_reference_loops_over_the_clip(tmp_path, num_frames, looped):
+def test_still_image_reference_loops_over_the_clip(tmp_path, num_frames, looped, capsys):
     """A still decodes to one frame; it is repeated to the clip's (1 + 8k) length (ComfyUI RepeatImageBatch)."""
     import numpy as np
     from PIL import Image
@@ -176,6 +176,9 @@ def test_still_image_reference_loops_over_the_clip(tmp_path, num_frames, looped)
         frame_rate=24.0,
     )
 
+    assert capsys.readouterr().out.splitlines() == [
+        f"Reference {still} is a still image: looping it over {looped} frames"
+    ]
     (video,) = encoded
     assert video.shape == (1, 3, looped, 128, 192)
     assert mx.array_equal(video, mx.repeat(video[:, :, :1], looped, axis=2)).item()
