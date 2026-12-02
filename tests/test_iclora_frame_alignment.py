@@ -149,9 +149,18 @@ def test_reference_positions_follow_the_target_frame_rate(captured_load, monkeyp
         assert mx.array_equal(cond.reference_positions, expected), fps
 
 
-@pytest.mark.parametrize(("num_frames", "looped"), [(25, 25), (30, 25), (8, 1), (1, 1)])
-def test_still_image_reference_loops_over_the_clip(tmp_path, num_frames, looped, capsys):
-    """A still decodes to one frame; it is repeated to the clip's (1 + 8k) length (ComfyUI RepeatImageBatch)."""
+@pytest.mark.parametrize(
+    ("num_frames", "options", "looped"),
+    [
+        (25, {}, 1),
+        (25, {"loop_still_references": True}, 25),
+        (30, {"loop_still_references": True}, 25),
+        (8, {"loop_still_references": True}, 1),
+        (1, {"loop_still_references": True}, 1),
+    ],
+)
+def test_still_reference_loops_only_when_requested(tmp_path, num_frames, options, looped, capsys):
+    """A still encodes once by default, or over the aligned clip length when looping is requested."""
     import numpy as np
     from PIL import Image
 
@@ -174,6 +183,7 @@ def test_still_image_reference_loops_over_the_clip(tmp_path, num_frames, looped,
         video_encoder=_Spy(),
         reference_downscale_factor=1,
         frame_rate=24.0,
+        **options,
     )
 
     messages = capsys.readouterr().out.splitlines()

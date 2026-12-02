@@ -322,6 +322,7 @@ class ICLoraPipeline(BasePipeline):
         *,
         frame_rate: float,
         video_encoder=None,
+        loop_still_references: bool = False,
         conditioning_attention_strength: float = 1.0,
         conditioning_attention_mask: mx.array | None = None,
     ) -> list[object]:
@@ -341,6 +342,7 @@ class ICLoraPipeline(BasePipeline):
             video_encoder: VAE encoder to use for image encoding (defaults to
                 ``self.vae_encoder``). Upstream takes this as explicit arg so
                 callers can pass an offloaded/streamed instance.
+            loop_still_references: Repeat one-frame references across the clip before encoding.
             conditioning_attention_strength: Scalar attention weight in [0, 1].
             conditioning_attention_mask: Optional pixel-space mask (1, 1, F, H, W).
 
@@ -389,6 +391,7 @@ class ICLoraPipeline(BasePipeline):
             video_encoder=video_encoder,
             reference_downscale_factor=self.reference_downscale_factor,
             frame_rate=frame_rate,
+            loop_still_references=loop_still_references,
             conditioning_attention_strength=conditioning_attention_strength,
             conditioning_attention_mask=conditioning_attention_mask,
         )
@@ -411,6 +414,7 @@ class ICLoraPipeline(BasePipeline):
         stage1_steps: int | None = None,
         stage2_steps: int | None = None,
         images: list[ImageConditioningInput | tuple[str, int, float]] | None = None,
+        loop_still_references: bool = False,
         conditioning_attention_strength: float = 1.0,
         conditioning_attention_mask: mx.array | None = None,
         skip_stage_2: bool = False,
@@ -433,6 +437,7 @@ class ICLoraPipeline(BasePipeline):
             stage1_steps: Denoising steps for stage 1.
             stage2_steps: Denoising steps for stage 2.
             images: Optional list of (image_path, frame_index, strength) for I2V.
+            loop_still_references: Repeat one-frame references across the clip before encoding.
             conditioning_attention_strength: Scale factor for IC-LoRA conditioning
                 attention. 0.0 = ignore, 1.0 = full conditioning. Default 1.0.
             conditioning_attention_mask: Optional pixel-space mask (1, 1, F, H, W)
@@ -541,6 +546,7 @@ class ICLoraPipeline(BasePipeline):
             width=gen_w,
             num_frames=num_frames,
             frame_rate=frame_rate,
+            loop_still_references=loop_still_references,
             conditioning_attention_strength=conditioning_attention_strength,
             conditioning_attention_mask=conditioning_attention_mask,
         )
@@ -697,6 +703,7 @@ class ICLoraPipeline(BasePipeline):
                 video_encoder=self.vae_encoder,
                 reference_downscale_factor=self.reference_downscale_factor,
                 frame_rate=frame_rate,
+                loop_still_references=loop_still_references,
                 conditioning_attention_strength=conditioning_attention_strength,
                 conditioning_attention_mask=conditioning_attention_mask,
             )
@@ -794,6 +801,7 @@ class ICLoraPipeline(BasePipeline):
         stage1_steps: int | None = None,
         stage2_steps: int | None = None,
         images: list[ImageConditioningInput | tuple[str, int, float]] | None = None,
+        loop_still_references: bool = False,
         conditioning_attention_strength: float = 1.0,
         skip_stage_2: bool = False,
         single_stage: bool = False,
@@ -815,6 +823,7 @@ class ICLoraPipeline(BasePipeline):
             stage1_steps: Denoising steps for stage 1.
             stage2_steps: Denoising steps for stage 2.
             images: Optional list of (image_path, frame_index, strength) for I2V.
+            loop_still_references: Repeat one-frame references across the clip before encoding.
             conditioning_attention_strength: Attention strength for conditioning.
             skip_stage_2: Skip upscale + refine.
             single_stage: Full-res one-pass generation (Union Control topology).
@@ -838,6 +847,7 @@ class ICLoraPipeline(BasePipeline):
             stage1_steps=stage1_steps,
             stage2_steps=stage2_steps,
             images=images,
+            loop_still_references=loop_still_references,
             conditioning_attention_strength=conditioning_attention_strength,
             skip_stage_2=skip_stage_2,
             single_stage=single_stage,

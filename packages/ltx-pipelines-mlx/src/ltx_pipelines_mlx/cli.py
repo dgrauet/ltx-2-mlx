@@ -981,9 +981,13 @@ examples:
         metavar=("PATH", "STRENGTH"),
         required=True,
         help=(
-            "Reference control video and strength (repeatable); a still image is looped over the clip. "
-            "Example: --video-conditioning depth.mp4 1.0"
+            "Reference control video or still and strength (repeatable). Example: --video-conditioning depth.mp4 1.0"
         ),
+    )
+    ic.add_argument(
+        "--loop-still-references",
+        action="store_true",
+        help="Repeat each one-frame reference over the clip before encoding (default: encode it once at t=0).",
     )
     ic.add_argument(
         "--image",
@@ -1915,6 +1919,7 @@ def _cmd_ic_lora(args: argparse.Namespace) -> None:
         prompt=args.prompt,
         output_path=args.output,
         video_conditioning=video_conditioning,
+        loop_still_references=args.loop_still_references,
         height=args.height,
         width=args.width,
         num_frames=args.frames,
