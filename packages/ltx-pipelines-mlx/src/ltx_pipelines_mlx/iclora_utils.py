@@ -143,12 +143,12 @@ def append_ic_lora_reference_video_conditionings(
         video = video_preprocess(
             decode_video_by_frame(video_path, frame_cap=vae_compatible_frames), ref_height, ref_width
         )
-        if video.shape[2] == 1:
+        loop_frames = 1 + 8 * ((num_frames - 1) // 8)
+        if video.shape[2] == 1 and loop_frames > 1:
             # A still image (a reference sheet, a layout frame): loop it over the clip
             # rather than encode a single latent frame at t=0, as ComfyUI's IC-LoRA
             # workflows do (RepeatImageBatch -> LTXAddVideoICLoRAGuide). Local extension:
             # upstream's reference loader takes videos only.
-            loop_frames = 1 + 8 * ((num_frames - 1) // 8)
             print(f"Reference {video_path} is a still image: looping it over {loop_frames} frames")
             video = mx.repeat(video, loop_frames, axis=2)
         encoded_video = video_encoder.encode(video)
