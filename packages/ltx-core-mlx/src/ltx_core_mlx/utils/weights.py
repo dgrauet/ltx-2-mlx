@@ -118,6 +118,26 @@ def infer_quant_mode(
     has_biases: bool,
     scales_dtype: mx.Dtype | None = None,
 ) -> str:
+    """Infer the MLX quantization ``mode`` of a saved layer.
+
+    ``(bits, group_size)`` alone do not identify the mode: affine 4-bit/g32 and
+    MXFP4 pack the weight into identical shapes. The other saved metadata does:
+    affine layers store per-group ``biases`` (zero points) and float scales,
+    while the microscaling formats store no biases and ``uint8`` (E8M0 / E4M3)
+    scales.
+
+    Args:
+        bits: Bit width derived for the layer (see :func:`derive_quant_params`).
+        group_size: Group size derived for the layer.
+        has_biases: Whether the checkpoint stores ``<layer>.biases``.
+        scales_dtype: Dtype of the saved ``<layer>.scales`` tensor.
+
+    Returns:
+        ``"affine"``, ``"mxfp4"``, ``"mxfp8"`` or ``"nvfp4"``.
+
+    Raises:
+        ValueError: if the combination matches no mode supported by MLX.
+    """
     if has_biases:
         return "affine"
     if scales_dtype == mx.uint8:
@@ -171,6 +191,28 @@ def _derive_layer_quant_params(
     weights: dict[str, mx.array],
     quantized_layers: set[str],
 ) -> dict[str, tuple[int, int, str]]:
+    """Derive ``(bits, group_size, mode)`` for every quantized layer.
+
+    Cross-references each layer's saved packed weight + scales against the
+    model's float weight, whose last dim is the true ``in_features``, via
+    :func:`derive_quant_params`, then reads the mode from the saved metadata
+    via :func:`infer_quant_mode`. Every layer is derived on its own, so a
+    checkpoint may mix bit widths, group sizes and modes across layers.
+
+    Args:
+        model: Model whose layers are still float ``nn.Linear`` modules.
+        weights: Checkpoint weight dict (packed weights, scales, biases).
+        quantized_layers: Layer paths that have a ``.scales`` entry in ``weights``.
+
+    Returns:
+        Mapping from layer path to ``(bits, group_size, mode)``. Layers that
+        cannot be matched to a *float* model weight are left out; an empty
+        dict means the caller must fall back to shape-only detection.
+
+    Raises:
+        ValueError: if a layer's saved shapes or metadata are not a valid MLX
+            quantization (see :func:`derive_quant_params` and :func:`infer_quant_mode`).
+    """
     from mlx.utils import tree_flatten
 
     model_params = dict(tree_flatten(model.parameters()))
@@ -180,6 +222,10 @@ def _derive_layer_quant_params(
         skey = f"{layer}.scales"
         if wkey not in weights or skey not in weights or wkey not in model_params:
             continue
+        # Skip layers the model already stores quantized: then ``.weight``'s last
+        # dim is the packed column count, not the true in_features, and the
+        # derivation would produce garbage. (e.g. the ic_lora re-quantization
+        # path, where the dit is quantized before fusion runs.)
         if skey in model_params:
             continue
         in_features = int(model_params[wkey].shape[-1])
@@ -196,19 +242,6 @@ def _derive_layer_quant_params(
     return per_layer
 
 
-def _derive_quant_params(
-    model: nn.Module,
-    weights: dict[str, mx.array],
-    quantized_layers: set[str],
-) -> tuple[int, int] | None:
-    """Derive (bits, group_size) from a representative quantized layer."""
-    per_layer = _derive_layer_quant_params(model, weights, quantized_layers)
-    if not per_layer:
-        return None
-    bits, group_size, _mode = next(iter(per_layer.values()))
-    return bits, group_size
-
-
 def apply_quantization(
     model: nn.Module,
     weights: dict[str, mx.array],
@@ -217,12 +250,19 @@ def apply_quantization(
 ) -> None:
     """Apply quantization to Linear layers that have quantized weights.
 
-    Detects quantized layers by checking for ``.scales`` keys in ``weights``
-    and converts matching ``nn.Linear`` modules to ``nn.QuantizedLinear``
-    using per-layer ``(bits, group_size, mode)`` derived from each layer's
-    unpacked ``in_features`` and saved tensor metadata. Supports uniform and
-    mixed-precision checkpoints across affine (2..8-bit), MXFP4, MXFP8, and
-    NVFP4 formats.
+    Detects quantized layers by checking for ``.scales`` keys in the weight
+    dict and converts the matching ``nn.Linear`` modules to
+    ``nn.QuantizedLinear``. ``(bits, group_size, mode)`` are derived per layer,
+    so uniform and mixed-precision checkpoints (affine 2..8-bit, MXFP4, MXFP8,
+    NVFP4, alongside float layers) load through the same path.
+
+    Args:
+        model: The nn.Module to quantize.
+        weights: Weight dict (may contain scales/biases for quantized layers).
+        group_size: Quantization group size. Only used by the shape-only
+            fallback, when no layer can be derived from a float model weight.
+        bits: Quantization bit width. Derived per layer if None; when given,
+            it overrides the derived bit width of every layer.
     """
     quantized_layers: set[str] = set()
 
@@ -234,8 +274,18 @@ def apply_quantization(
     if not quantized_layers:
         return
 
+    # Derive bits AND group_size from the model's true in_features. The saved
+    # tensors alone are ambiguous — packed weight cols and scales cols only pin
+    # down (group_size * bits), not the split — so a g32/int4 model is
+    # indistinguishable from g64/int2 without external truth. The model's float
+    # weights still carry the real (out, in) shape, which disambiguates.
+    #
+    # group_size is derived independently of whether an explicit ``bits`` was
+    # passed: otherwise ``bits=4`` on a g32 checkpoint would leave the default
+    # group_size=64 and fail load_weights with a shape mismatch.
     per_layer = _derive_layer_quant_params(model, weights, quantized_layers)
     if per_layer:
+
         def _layer_predicate(path: str, module: nn.Module) -> bool | dict:
             if not isinstance(module, nn.Linear):
                 return False
@@ -255,6 +305,7 @@ def apply_quantization(
     if bits is None:
         bits = _detect_quantization_bits(weights, group_size)
 
+    # Build class predicate: only quantize layers that have scales in the weights
     def _should_quantize(path: str, _module: nn.Module) -> bool:
         return path in quantized_layers and isinstance(_module, nn.Linear)
 

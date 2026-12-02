@@ -90,6 +90,11 @@ def _adapter_class(layer_cls: type) -> type:
     return cls
 
 
+def _wrapped_class(adapter_cls: type) -> type:
+    """The layer class an adapter class extends (``LoRAQuantizedLinear`` -> ``QuantizedLinear``)."""
+    return next(cls for cls in adapter_cls.__mro__ if not issubclass(cls, LoRAAdapter))
+
+
 def _in_out_features(layer: nn.Module) -> tuple[int, int]:
     weight = layer["weight"]
     if isinstance(layer, nn.QuantizedLinear):
@@ -177,6 +182,15 @@ class AttachedLoras:
             for name, value in adapter.items():
                 if name not in _LORA_KEYS:
                     entry.previous[name] = value
+            # The --low-ram streamer converts a shared-block layer in place when a mixed-precision
+            # checkpoint stores it in another layout (BlockStreamer._reconcile_quant_layers): the
+            # restored layer takes the adapter's current class and quantization attributes with its arrays.
+            layer_cls = _wrapped_class(type(adapter))
+            entry.previous.__class__ = (
+                _adapter_class(layer_cls) if isinstance(entry.previous, LoRAAdapter) else layer_cls
+            )
+            entry.previous.__dict__.clear()
+            entry.previous.__dict__.update(adapter.__dict__)
             _set_child(parent, entry.key, entry.previous)
             restored += 1
         self._replaced = []

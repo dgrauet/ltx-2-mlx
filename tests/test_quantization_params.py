@@ -7,7 +7,7 @@ matching QuantizedLinear modules.
 Regression coverage for the group_size!=64 bug: the loader previously assumed
 group_size=64, which mis-derived bits for any other group size (e.g. an int4/
 g32 transformer was read as int2/g64) and failed at load_weights with a shape
-mismatch. See ltx_core_mlx.utils.weights._derive_quant_params.
+mismatch. See ltx_core_mlx.utils.weights._derive_layer_quant_params.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from ltx_core_mlx.loader.fuse_loras import apply_loras
 from ltx_core_mlx.loader.lora_adapters import attach_loras
 from ltx_core_mlx.loader.primitives import LoraStateDictWithStrength, StateDict
 from ltx_core_mlx.utils.weights import (
-    _derive_quant_params,
+    _derive_layer_quant_params,
     apply_quantization,
     derive_quant_params,
     infer_quant_mode,
@@ -98,21 +98,21 @@ class TestDeriveQuantParams:
         weights = _quantize_model(source, bits=bits, group_size=group_size)
         # Fresh (float) model still carries true in_features, which disambiguates.
         model = TinyModel()
-        derived = _derive_quant_params(model, weights, {"a", "b"})
-        assert derived == (bits, group_size)
+        derived = _derive_layer_quant_params(model, weights, {"a", "b"})
+        assert derived == {"a": (bits, group_size, "affine"), "b": (bits, group_size, "affine")}
 
     def test_returns_none_when_no_layer_matches(self) -> None:
         model = TinyModel()
         # scales present but no corresponding model weight key
         weights = {"ghost.scales": mx.ones((4, 2))}
-        assert _derive_quant_params(model, weights, {"ghost"}) is None
+        assert _derive_layer_quant_params(model, weights, {"ghost"}) == {}
 
     def test_skips_already_quantized_model_layer(self) -> None:
         """A model layer that is already QuantizedLinear must be skipped.
 
         Its ``.weight`` last dim is the packed column count, not in_features, so
         deriving from it would yield garbage. With only such a layer available,
-        derivation finds no float reference and returns None.
+        derivation finds no float reference and returns an empty mapping.
         """
         model = TinyModel()
         # Quantize the model in place so model.a is a QuantizedLinear.
@@ -120,7 +120,7 @@ class TestDeriveQuantParams:
         apply_quantization(model, weights)
         assert isinstance(model.a, nn.QuantizedLinear)
 
-        assert _derive_quant_params(model, weights, {"a", "b"}) is None
+        assert _derive_layer_quant_params(model, weights, {"a", "b"}) == {}
 
 
 class TestApplyQuantization:

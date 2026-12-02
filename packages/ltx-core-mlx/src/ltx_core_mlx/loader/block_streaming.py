@@ -331,34 +331,106 @@ class BlockStreamer:
         block: nn.Module,
         weights: list[tuple[str, mx.array]],
     ) -> None:
+        """Match the shared block's linear layers to the layout of the block about to be bound.
+
+        One shared block module serves every block index, and its layout comes from whichever
+        block configured it first. In a mixed-precision checkpoint the same layer can be stored
+        at another bit width, group size or mode in another block, or as a float weight in one
+        block and quantized in the next. ``load_weights(strict=True)`` would then fail on
+        missing or unexpected ``scales`` / ``biases`` or on a shape mismatch, so before each
+        bind this method converts every layer whose incoming tensors differ in layout:
+        ``nn.Linear`` <-> ``nn.QuantizedLinear``, or a ``QuantizedLinear`` to new
+        ``(bits, group_size, mode)``.
+
+        Layers are converted in place (class and attributes), not replaced: a run-time LoRA
+        adapter on the layer (:func:`~ltx_core_mlx.loader.lora_adapters.attach_loras`) keeps
+        its factors and stays the object its :class:`AttachedLoras` handle refers to. The
+        packed shapes, the scales dtype and the presence of ``biases`` determine the layout,
+        so the compiled shared block sees a different input signature after any conversion
+        and retraces instead of replaying a graph built for the old layout.
+
+        A layer whose incoming tensors match its current layout is skipped without deriving
+        anything, so a uniform checkpoint, and consecutive blocks that share a layout, pay
+        only a shape comparison per layer. The incoming arrays of a converted layer are
+        installed directly; the following ``load_weights`` call still checks every key and shape.
+
+        Args:
+            block: Shared block module, modified in place.
+            weights: ``(param_name, array)`` pairs about to be loaded into ``block``.
+
+        Raises:
+            ValueError: If a layer's incoming quantized tensors are not a valid MLX
+                quantization of its ``in_features``.
+        """
+        from ltx_core_mlx.loader.lora_adapters import LoRAAdapter, _adapter_class, _in_out_features
         from ltx_core_mlx.utils.weights import derive_quant_params, infer_quant_mode
 
         wdict = dict(weights)
         for path, module in block.named_modules():
-            if not isinstance(module, nn.QuantizedLinear):
+            if not isinstance(module, (nn.Linear, nn.QuantizedLinear)):
                 continue
-            wkey = f"{path}.weight"
-            skey = f"{path}.scales"
-            bkey = f"{path}.biases"
-            if wkey not in wdict or skey not in wdict:
+            new_w = wdict.get(f"{path}.weight")
+            if new_w is None:
                 continue
-            new_w = wdict[wkey]
-            new_s = wdict[skey]
-            has_biases = bkey in wdict
-            in_features = int(module.weight.shape[1]) * 32 // module.bits
-            new_bits, new_gs = derive_quant_params(in_features, int(new_w.shape[1]), int(new_s.shape[1]))
-            new_mode = infer_quant_mode(new_bits, new_gs, has_biases=has_biases, scales_dtype=new_s.dtype)
-            if (new_bits, new_gs, new_mode) == (module.bits, module.group_size, module.mode):
+            new_s = wdict.get(f"{path}.scales")
+            new_b = wdict.get(f"{path}.biases")
+            if BlockStreamer._same_layout(module, new_w, new_s, new_b):
                 continue
-            module.bits = new_bits
-            module.group_size = new_gs
-            module.mode = new_mode
-            module["weight"] = new_w
-            module["scales"] = new_s
-            if has_biases:
-                module["biases"] = wdict[bkey]
-            elif "biases" in module:
-                del module["biases"]
+
+            in_features = _in_out_features(module)[0]
+            adapted = isinstance(module, LoRAAdapter)
+            if new_s is None:
+                module.__class__ = _adapter_class(nn.Linear) if adapted else nn.Linear
+                for name in ("scales", "biases"):
+                    module.pop(name, None)
+                for name in ("bits", "group_size", "mode", "biases"):
+                    module.__dict__.pop(name, None)
+                module.weight = new_w
+                continue
+
+            bits, group_size = derive_quant_params(in_features, int(new_w.shape[-1]), int(new_s.shape[-1]))
+            mode = infer_quant_mode(bits, group_size, has_biases=new_b is not None, scales_dtype=new_s.dtype)
+            module.__class__ = _adapter_class(nn.QuantizedLinear) if adapted else nn.QuantizedLinear
+            module.bits = bits
+            module.group_size = group_size
+            module.mode = mode
+            module.weight = new_w
+            module.scales = new_s
+            # Attribute assignment, not ``module["biases"]``: an MXFP/NVFP layer holds ``biases = None`` as a
+            # plain attribute, which a dict-only write would leave in place, so ``layer.biases`` would read
+            # None on an affine layer. ``module.biases = None`` likewise drops the dict entry.
+            module.biases = new_b
+
+    @staticmethod
+    def _same_layout(
+        module: nn.Module,
+        weight: mx.array,
+        scales: mx.array | None,
+        biases: mx.array | None,
+    ) -> bool:
+        """Whether ``module`` already has the layout of the incoming ``weight`` / ``scales`` / ``biases``.
+
+        Args:
+            module: A ``nn.Linear`` or ``nn.QuantizedLinear`` of the shared block.
+            weight: Incoming ``<layer>.weight`` (packed when ``scales`` is given).
+            scales: Incoming ``<layer>.scales``, or ``None`` for a float layer.
+            biases: Incoming ``<layer>.biases`` (affine zero points), or ``None``.
+
+        Returns:
+            ``True`` when the class, the weight shape, the scales shape and kind (``uint8``
+            microscaling vs float affine) and the presence of ``biases`` all match.
+        """
+        if scales is None:
+            return not isinstance(module, nn.QuantizedLinear) and module["weight"].shape == weight.shape
+        if not isinstance(module, nn.QuantizedLinear) or "scales" not in module:
+            return False
+        current = module["scales"]
+        return (
+            module["weight"].shape == weight.shape
+            and current.shape == scales.shape
+            and (current.dtype == mx.uint8) == (scales.dtype == mx.uint8)
+            and ("biases" in module) == (biases is not None)
+        )
 
     @staticmethod
     def _fuse_lora_into_block(

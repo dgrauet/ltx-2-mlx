@@ -186,6 +186,11 @@ def _fuse_delta_with_quantized(
     scales = model_sd.sd[scales_key] if scales_key else None
     biases = model_sd.sd.get(biases_key) if biases_key else None
 
+    # Infer quantization parameters BEFORE dequantizing. The LoRA delta carries
+    # the true (out, in) weight shape, so the real in_features disambiguates
+    # (bits, group_size) for any group size (32/64/128) and bit width (2..8),
+    # and the saved scales/biases give the mode. See derive_quant_params and
+    # infer_quant_mode, the single home shared with load-time quantization.
     in_features_packed = weight.shape[-1]
     if scales is not None and scales.ndim > 1:
         num_groups = scales.shape[1]
@@ -202,6 +207,7 @@ def _fuse_delta_with_quantized(
         bits = 8
         mode = "affine"
 
+    # Dequantize: reconstruct the float weight from quantized representation
     original = mx.dequantize(
         weight,
         scales=scales,
@@ -211,13 +217,17 @@ def _fuse_delta_with_quantized(
         mode=mode,
     ).astype(mx.float32)
 
+    # Fuse
     new_weight = original + deltas.astype(mx.float32)
 
     quantized = mx.quantize(new_weight, group_size=group_size, bits=bits, mode=mode)
     new_quantized = quantized[0]
     new_scales = quantized[1]
-    new_biases = quantized[2] if len(quantized) > 2 else None
+    new_biases = quantized[2] if len(quantized) > 2 else None  # MXFP/NVFP modes store no biases
 
+    # mx.quantize takes its scales/biases dtype from the float32 input. Keep the original dtype
+    # (bfloat16 in the q8/q4 packs), or every fused layer feeds float32 scales to quantized_matmul,
+    # which then promotes its activations and output to float32. (MXFP/NVFP scales stay uint8.)
     result = {key: new_quantized}
     if scales_key:
         result[scales_key] = new_scales.astype(scales.dtype) if scales is not None else new_scales
