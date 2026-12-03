@@ -157,6 +157,21 @@ def test_cli_refuses_unsupported_combinations_before_building_the_pipeline(monke
         _cmd_ic_lora(args)
 
 
+@pytest.mark.parametrize("flags,expected", [([], False), (["--stage-2-ic-lora"], True)])
+def test_cli_forwards_stage_2_ic_lora_to_generate_and_save(monkeypatch, flags, expected):
+    from ltx_pipelines_mlx.cli import _cmd_ic_lora
+
+    received = {}
+    monkeypatch.setattr(ICLoraPipeline, "__init__", lambda self, **kw: None)
+    monkeypatch.setattr(ICLoraPipeline, "generate_and_save", lambda self, **kw: received.update(kw))
+    args = _build_parser().parse_args(
+        ["ic-lora", "--quiet", "-p", "scene", "-o", "unused.mp4", "--lora", "c.safetensors", "1"]
+        + ["--video-conditioning", "motion.mp4", "1", "--frame-rate", "24", *flags]
+    )
+    _cmd_ic_lora(args)
+    assert received["stage_2_ic_lora"] is expected
+
+
 @pytest.mark.parametrize(
     "sampler,negative,loop_stills",
     [("euler", None, False), ("euler", None, True), ("euler_ancestral_cfg_pp", "blur", True)],
