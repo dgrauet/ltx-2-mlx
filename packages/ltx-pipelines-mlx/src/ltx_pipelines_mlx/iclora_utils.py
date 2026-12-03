@@ -101,6 +101,7 @@ def append_ic_lora_reference_video_conditionings(
     width: int,
     num_frames: int,
     video_encoder,
+    loop_still_references: bool = False,
     reference_downscale_factor: int,
     frame_rate: float,
     conditioning_attention_strength: float = 1.0,
@@ -112,6 +113,9 @@ def append_ic_lora_reference_video_conditionings(
     positions by ``latent_tools.fps`` (``VideoConditionByReferenceLatent.apply_to``), so the
     reference tokens sit on the same time axis as the target tokens. Defaulting to 24 fps
     here would drift the reference RoPE positions on every non-24 fps render.
+
+    One-frame references stay at t=0 by default, including in lipdub. IC-LoRA callers can
+    set ``loop_still_references`` to hold a still over the target's VAE-compatible frame count.
 
     Mirrors upstream ``ltx_pipelines.iclora_utils.append_ic_lora_reference_video_conditionings``,
     minus the ``tiling_config`` arg (our VAE encoder doesn't expose a tiled-encode
@@ -141,6 +145,14 @@ def append_ic_lora_reference_video_conditionings(
         video = video_preprocess(
             decode_video_by_frame(video_path, frame_cap=vae_compatible_frames), ref_height, ref_width
         )
+        loop_frames = 1 + 8 * ((num_frames - 1) // 8)
+        if loop_still_references and video.shape[2] == 1 and loop_frames > 1:
+            # A still image (a reference sheet, a layout frame): loop it over the clip
+            # rather than encode a single latent frame at t=0, as ComfyUI's IC-LoRA
+            # workflows do (RepeatImageBatch -> LTXAddVideoICLoRAGuide). Local extension:
+            # upstream's reference loader takes videos only.
+            print(f"Reference {video_path} is a still image: looping it over {loop_frames} frames")
+            video = mx.repeat(video, loop_frames, axis=2)
         encoded_video = video_encoder.encode(video)
         _mx_eval(encoded_video)
 

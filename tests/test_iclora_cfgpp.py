@@ -172,8 +172,11 @@ def test_cli_forwards_stage_2_ic_lora_to_generate_and_save(monkeypatch, flags, e
     assert received["stage_2_ic_lora"] is expected
 
 
-@pytest.mark.parametrize("sampler,negative", [("euler", None), ("euler_ancestral_cfg_pp", "blur")])
-def test_real_cli_export_wrapper_forwards_sampler_to_inference(tmp_path, monkeypatch, sampler, negative):
+@pytest.mark.parametrize(
+    "sampler,negative,loop_stills",
+    [("euler", None, False), ("euler", None, True), ("euler_ancestral_cfg_pp", "blur", True)],
+)
+def test_real_cli_export_wrapper_forwards_options_to_inference(tmp_path, monkeypatch, sampler, negative, loop_stills):
     from ltx_pipelines_mlx.cli import _cmd_ic_lora
 
     lora = tmp_path / "control.safetensors"
@@ -208,11 +211,13 @@ def test_real_cli_export_wrapper_forwards_sampler_to_inference(tmp_path, monkeyp
             "--single-stage",
             "--sampler",
             sampler,
+            *(["--loop-still-references"] if loop_stills else []),
             *([] if negative is None else ["--negative-prompt", negative]),
         ]
     )
     _cmd_ic_lora(args)
     assert len(received) == 1
     assert received[0]["sampler"] == sampler
+    assert received[0]["loop_still_references"] is loop_stills
     assert received[0]["negative_prompt"] == negative
     assert received[0]["single_stage"] is True
