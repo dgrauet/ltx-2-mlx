@@ -1,6 +1,11 @@
 """Shared test fixtures and helpers."""
 
+import os
+import subprocess
+import sys
 from pathlib import Path
+
+import pytest
 
 _HUB_DIR = Path.home() / ".cache/huggingface/hub"
 _Q8_CANDIDATES = [
@@ -44,3 +49,24 @@ def _local_pack(name: str) -> Path | None:
 
 
 LTX25_Q8_DIR = _local_pack("ltx-2.5-mlx-q8")
+
+
+def pytest_pyfunc_call(pyfuncitem: pytest.Function) -> bool | None:
+    if not pyfuncitem.get_closest_marker("fp32_matmul") or os.environ.get("MLX_ENABLE_TF32") == "0":
+        return None
+
+    import mlx.core as mx
+
+    if mx.default_device() == mx.cpu:
+        return None
+    x = mx.full((64, 64), 1.0001)
+    if mx.array_equal(x @ mx.eye(64), x).item():
+        return None
+
+    subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", pyfuncitem.nodeid],
+        cwd=pyfuncitem.config.rootpath,
+        env={**os.environ, "MLX_ENABLE_TF32": "0"},
+        check=True,
+    )
+    return True
