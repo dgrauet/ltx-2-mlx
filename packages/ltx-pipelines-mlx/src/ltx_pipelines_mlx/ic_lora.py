@@ -18,6 +18,7 @@ from pathlib import Path
 
 import mlx.core as mx
 
+from ltx_core_mlx.components.diffusion_steps import EulerCfgPpDiffusionStep
 from ltx_core_mlx.components.patchifiers import (
     compute_video_latent_shape,
     snap_output_dimensions,
@@ -36,7 +37,7 @@ from ltx_core_mlx.model.transformer.model import X0Model
 from ltx_core_mlx.model.upsampler import LatentUpsampler
 from ltx_core_mlx.utils.memory import aggressive_cleanup
 from ltx_core_mlx.utils.positions import compute_audio_positions, compute_audio_token_count, compute_video_positions
-from ltx_core_mlx.utils.weights import apply_quantization, load_split_safetensors
+from ltx_core_mlx.utils.weights import apply_quantization
 from ltx_pipelines_mlx._base import BasePipeline, streamed_lora_fuse, unfused_loras_requested
 from ltx_pipelines_mlx.iclora_utils import (
     append_ic_lora_reference_video_conditionings,
@@ -44,9 +45,11 @@ from ltx_pipelines_mlx.iclora_utils import (
 )
 from ltx_pipelines_mlx.scheduler import DISTILLED_SIGMAS, STAGE_2_SIGMAS, shorten_schedule
 from ltx_pipelines_mlx.utils.blocks import snap_num_frames
+from ltx_pipelines_mlx.utils.constants import DEFAULT_NEGATIVE_PROMPT
+from ltx_pipelines_mlx.utils.generation import is_ltx25_pack
 from ltx_pipelines_mlx.utils.helpers import create_noised_state
 from ltx_pipelines_mlx.utils.media_io import decode_video_by_frame, video_preprocess
-from ltx_pipelines_mlx.utils.samplers import denoise_loop
+from ltx_pipelines_mlx.utils.samplers import denoise_loop, euler_cfg_pp_denoising_loop
 from ltx_pipelines_mlx.utils.types import ImageConditioningInput
 
 logger = logging.getLogger(__name__)
@@ -86,6 +89,7 @@ class ICLoraPipeline(BasePipeline):
         # `vae_encoder` is provided as a property by BasePipeline (proxies
         # to the ImageConditioner block). Only `upsampler` is unique here.
         self.upsampler: LatentUpsampler | None = None
+        self._is_25 = is_ltx25_pack(self.model_dir)
 
         # Resolve LoRA paths (download from HuggingFace if needed)
         self._lora_paths = [(_resolve_lora_path(p), s) for p, s in (lora_paths or [])]
@@ -125,10 +129,13 @@ class ICLoraPipeline(BasePipeline):
         self.distilled_lora_strength = distilled_lora_strength
 
     def load(self) -> None:
-        """Load generation components: DiT, VAE encoder, upsampler.
+        """Load generation components: DiT, VAE encoder.
 
         Does NOT load decoders (VAE decoder, audio decoder, vocoder) to save
-        memory. Those are loaded on-demand in generate_and_save().
+        memory. Those are loaded on-demand in generate_and_save(). The spatial
+        upsampler is loaded by ``generate()`` only when the run upscales, so the
+        single-stage and ``skip_stage_2`` topologies work on a model directory
+        without the upscaler file.
         """
         if self._loaded:
             return
@@ -145,27 +152,6 @@ class ICLoraPipeline(BasePipeline):
 
         # VAE encoder (for encoding control videos and I2V images)
         self._load_vae_encoder()
-
-        # Upsampler (for Stage 2)
-        if self.upsampler is None:
-            import json
-
-            name = "spatial_upscaler_x2_v1_1"
-            config_path = model_dir / f"{name}_config.json"
-            weights_path = model_dir / f"{name}.safetensors"
-            if config_path.exists():
-                raw_config = json.loads(config_path.read_text())
-                # Old format nests fields under a "config" key; newer
-                # conversions (e.g. LTX-2.5) emit the fields flat at the
-                # top level.
-                config = raw_config.get("config", raw_config)
-                self.upsampler = LatentUpsampler.from_config(config)
-            else:
-                self.upsampler = LatentUpsampler()
-            if weights_path.exists():
-                weights = load_split_safetensors(weights_path, prefix=f"{name}.")
-                self.upsampler.load_weights(list(weights.items()))
-            aggressive_cleanup()
 
         self._loaded = True
 
@@ -336,6 +322,7 @@ class ICLoraPipeline(BasePipeline):
         *,
         frame_rate: float,
         video_encoder=None,
+        loop_still_references: bool = False,
         conditioning_attention_strength: float = 1.0,
         conditioning_attention_mask: mx.array | None = None,
     ) -> list[object]:
@@ -355,6 +342,7 @@ class ICLoraPipeline(BasePipeline):
             video_encoder: VAE encoder to use for image encoding (defaults to
                 ``self.vae_encoder``). Upstream takes this as explicit arg so
                 callers can pass an offloaded/streamed instance.
+            loop_still_references: Repeat one-frame references across the clip before encoding.
             conditioning_attention_strength: Scalar attention weight in [0, 1].
             conditioning_attention_mask: Optional pixel-space mask (1, 1, F, H, W).
 
@@ -403,6 +391,7 @@ class ICLoraPipeline(BasePipeline):
             video_encoder=video_encoder,
             reference_downscale_factor=self.reference_downscale_factor,
             frame_rate=frame_rate,
+            loop_still_references=loop_still_references,
             conditioning_attention_strength=conditioning_attention_strength,
             conditioning_attention_mask=conditioning_attention_mask,
         )
@@ -425,12 +414,16 @@ class ICLoraPipeline(BasePipeline):
         stage1_steps: int | None = None,
         stage2_steps: int | None = None,
         images: list[ImageConditioningInput | tuple[str, int, float]] | None = None,
+        loop_still_references: bool = False,
         conditioning_attention_strength: float = 1.0,
         conditioning_attention_mask: mx.array | None = None,
         skip_stage_2: bool = False,
         single_stage: bool = False,
+        stage_2_ic_lora: bool = False,
         upsample_only: bool = False,
         refine_steps: int | None = None,
+        sampler: str = "euler",
+        negative_prompt: str | None = None,
     ) -> tuple[mx.array, mx.array]:
         """Generate video with IC-LoRA reference conditioning.
 
@@ -445,6 +438,7 @@ class ICLoraPipeline(BasePipeline):
             stage1_steps: Denoising steps for stage 1.
             stage2_steps: Denoising steps for stage 2.
             images: Optional list of (image_path, frame_index, strength) for I2V.
+            loop_still_references: Repeat one-frame references across the clip before encoding.
             conditioning_attention_strength: Scale factor for IC-LoRA conditioning
                 attention. 0.0 = ignore, 1.0 = full conditioning. Default 1.0.
             conditioning_attention_mask: Optional pixel-space mask (1, 1, F, H, W)
@@ -454,6 +448,11 @@ class ICLoraPipeline(BasePipeline):
                 pose/reference conditioning applied throughout (matches the Comfy
                 single-stage IC-LoRA workflows, e.g. Union Control). No upsampler,
                 no Stage 2 refine. Takes precedence over ``skip_stage_2``.
+            stage_2_ic_lora: Keep the IC-LoRA on for Stage 2 and append the reference
+                video re-encoded at full resolution, instead of refining on the bare
+                checkpoint (upstream ``--stage-2-ic-lora``). Stage 2 then attends over up to
+                twice the tokens. Ignored with ``single_stage``, ``skip_stage_2`` or
+                ``upsample_only``.
             upsample_only: Run the half-res generative stage (conditioning applied
                 throughout, same as Stage 1), upscale the latent 2x with the
                 LatentUpsampler, and decode directly — skipping the Stage 2 refine
@@ -462,6 +461,15 @@ class ICLoraPipeline(BasePipeline):
                 is encoded at half res, so fine-detail adherence sits between
                 two-stage and native single-stage. Ignored if ``single_stage`` or
                 ``skip_stage_2`` is set.
+            sampler: ``"euler"`` (default, deterministic) or
+                ``"euler_ancestral_cfg_pp"``: the ancestral CFG++ sampler of
+                :func:`euler_cfg_pp_denoising_loop` at CFG scale 1, with the
+                ancestral noise seeded from ``seed``. Requires ``single_stage``
+                and runs a second forward on the negative prompt at every
+                non-terminal step.
+            negative_prompt: Negative prompt for ``"euler_ancestral_cfg_pp"``
+                (``None``: the upstream ``DEFAULT_NEGATIVE_PROMPT``). Refused
+                with ``"euler"``, which has no negative pass.
             refine_steps: Only meaningful with ``upsample_only``. When > 0, run a
                 *control-aware* refine after the upsample instead of decoding raw:
                 the control reference is re-encoded at full resolution and re-appended
@@ -480,6 +488,12 @@ class ICLoraPipeline(BasePipeline):
             raise ValueError(
                 f"conditioning_attention_strength must be in [0.0, 1.0], got {conditioning_attention_strength}"
             )
+        if sampler not in {"euler", "euler_ancestral_cfg_pp"}:
+            raise ValueError(f"Unsupported IC-LoRA sampler: {sampler}")
+        if sampler != "euler" and not single_stage:
+            raise ValueError("IC-LoRA CFG++ currently requires single_stage=True")
+        if sampler == "euler" and negative_prompt is not None:
+            raise ValueError("IC-LoRA negative_prompt requires sampler='euler_ancestral_cfg_pp'")
         num_frames = snap_num_frames(num_frames)
 
         # Load text encoder, encode, free, then load generation components
@@ -488,12 +502,20 @@ class ICLoraPipeline(BasePipeline):
         video_embeds, audio_embeds = self._encode_text(prompt)
         # NOTE: mx.eval is MLX graph evaluation, NOT Python eval()
         mx.eval(video_embeds, audio_embeds)
+        negative_embeds: tuple[mx.array, mx.array] | None = None
+        if sampler == "euler_ancestral_cfg_pp":
+            negative_embeds = self._encode_text(DEFAULT_NEGATIVE_PROMPT if negative_prompt is None else negative_prompt)
+            mx.eval(*negative_embeds)
         if self.low_memory:
             self.prompt_encoder.free()
             aggressive_cleanup()
 
-        # Load DiT + VAE encoder + upsampler (no decoders)
+        # Load DiT + VAE encoder (no decoders)
         self.load()
+        # Upsampler, only when this run upscales: 2.5 packs ship v1_0, 2.3 packs v1_1. A missing file
+        # fails loud here, before stage 1, and not at all for single_stage / skip_stage_2.
+        if not (single_stage or skip_stage_2) and self.upsampler is None:
+            self._load_upsampler()
 
         assert self.dit is not None
         assert self.vae_encoder is not None
@@ -530,6 +552,7 @@ class ICLoraPipeline(BasePipeline):
             width=gen_w,
             num_frames=num_frames,
             frame_rate=frame_rate,
+            loop_still_references=loop_still_references,
             conditioning_attention_strength=conditioning_attention_strength,
             conditioning_attention_mask=conditioning_attention_mask,
         )
@@ -566,15 +589,32 @@ class ICLoraPipeline(BasePipeline):
         x0_model = X0Model(self.dit)
 
         self._pre_denoise_flush(video_state, audio_state)
-        output_1 = denoise_loop(
-            model=x0_model,
-            video_state=video_state,
-            audio_state=audio_state,
-            video_text_embeds=video_embeds,
-            audio_text_embeds=audio_embeds,
-            sigmas=sigmas_1,
-            on_step=self._stepwise_hook(F, H_half, W_half, stage=1),
-        )
+        on_step_1 = self._stepwise_hook(F, H_half, W_half, stage=1)
+        if negative_embeds is None:
+            output_1 = denoise_loop(
+                model=x0_model,
+                video_state=video_state,
+                audio_state=audio_state,
+                video_text_embeds=video_embeds,
+                audio_text_embeds=audio_embeds,
+                sigmas=sigmas_1,
+                on_step=on_step_1,
+            )
+        else:
+            # Upstream's CFG++ loop (#239); the reference and first-frame tokens are re-pinned
+            # after each noise injection by the shared ancestral driver.
+            output_1 = euler_cfg_pp_denoising_loop(
+                sigmas_1,
+                video_state,
+                audio_state,
+                EulerCfgPpDiffusionStep(),
+                x0_model,
+                video_embeds,
+                audio_embeds,
+                *negative_embeds,
+                noise_seed=seed,
+                on_step=on_step_1,
+            )
         if self.low_memory:
             aggressive_cleanup()
 
@@ -588,7 +628,7 @@ class ICLoraPipeline(BasePipeline):
             audio_latent = self.audio_patchifier.unpatchify(output_1.audio_latent)
             return video_half, audio_latent
 
-        # --- Stage 2: Upscale + refine (no IC-LoRA, clean distilled model) ---
+        # --- Stage 2: Upscale + refine (clean distilled model unless the IC-LoRA stays on) ---
         # Upscale with denormalize/renormalize wrapping (matching reference).
         # Reference: un_normalize -> upsampler -> normalize using VAE encoder stats.
         # Without this, the upsampler produces garbage for Stage 2.
@@ -611,6 +651,10 @@ class ICLoraPipeline(BasePipeline):
         # res — cleaning upsampler artifacts without the adherence drift of the
         # legacy two-stage Stage 2.
         control_aware_refine = upsample_only and bool(refine_steps)
+        # Upstream ``--stage-2-ic-lora``: the plain two-stage path keeps the IC-LoRA and
+        # its reference for stage 2, as the control-aware refine does.
+        stage_2_ic_lora = stage_2_ic_lora and not upsample_only
+        keep_ic_lora = stage_2_ic_lora or control_aware_refine
         if upsample_only and not control_aware_refine:
             audio_latent = self.audio_patchifier.unpatchify(output_1.audio_latent)
             if self.low_memory:
@@ -653,13 +697,14 @@ class ICLoraPipeline(BasePipeline):
                 )
             )
 
-        # Control-aware refine: re-encode the control reference at full resolution
-        # and append it (with the IC-LoRA still fused, below) so the refine tracks
-        # the control — the whole point of this path. Stage 1 only saw the control
-        # at half res; here it gets the full-res signal to recover fine detail
-        # (e.g. fast-moving limbs). Legacy two-stage skips this, which is why its
-        # Stage 2 drifts off the conditioning.
-        if control_aware_refine:
+        # IC-LoRA kept for stage 2: re-encode the control reference at full resolution
+        # and append it (with the IC-LoRA still fused, below) so stage 2 tracks the
+        # control. Stage 1 only saw the control at half res; here it gets the full-res
+        # signal to recover fine detail (e.g. fast-moving limbs). Upstream builds the
+        # stage's reference conditionings from the stage-resolution chunk the same way
+        # (``ICLoraPipeline._video_conditionings``). The bare-checkpoint stage 2 skips
+        # this, which is why it drifts off the conditioning.
+        if keep_ic_lora:
             append_ic_lora_reference_video_conditionings(
                 conditionings_2,
                 video_conditioning,
@@ -669,6 +714,7 @@ class ICLoraPipeline(BasePipeline):
                 video_encoder=self.vae_encoder,
                 reference_downscale_factor=self.reference_downscale_factor,
                 frame_rate=frame_rate,
+                loop_still_references=loop_still_references,
                 conditioning_attention_strength=conditioning_attention_strength,
                 conditioning_attention_mask=conditioning_attention_mask,
             )
@@ -679,10 +725,10 @@ class ICLoraPipeline(BasePipeline):
             self.upsampler = None
         # Dev mode keeps both LoRAs fused across stages (matches Comfy two-stage
         # IC-LoRA workflows, which never reload a clean model). Legacy distilled
-        # mode reloads the clean transformer (separate model ledgers). The
-        # control-aware refine also keeps the fused model — the IC-LoRA must stay
-        # present to consume the re-appended reference tokens.
-        if not self.dev_mode and not control_aware_refine:
+        # mode reloads the clean transformer (separate model ledgers), unless the
+        # IC-LoRA stays on for stage 2: it must be present to consume the re-appended
+        # reference tokens (upstream ``with_loras(self._loras if apply_ic_lora else ())``).
+        if not self.dev_mode and not keep_ic_lora:
             self._reload_clean_transformer()
             # Stage 1's X0Model still wraps the transformer it was built on, which a reload (fused LoRAs on a
             # resident model) replaces: stage 2 has to run on the reloaded one, or it keeps the IC-LoRA.
@@ -707,7 +753,9 @@ class ICLoraPipeline(BasePipeline):
         # change) so Stage 2 stays bit-exact. The control-aware refine additionally
         # appends the reference tokens here (same shape-change / RNG-shift pattern
         # as Stage 1's reference append), so it is intentionally not bit-exact with
-        # the legacy path.
+        # the legacy path. stage_2_ic_lora has no legacy baseline and takes upstream's
+        # order (init -> conditionings -> mask-aware noise), so a reference with
+        # strength < 1 is noised to its denoise mask as in stage 1.
         video_state_2 = create_noised_state(
             base_shape=video_tokens_up.shape,
             conditionings=conditionings_2,
@@ -716,7 +764,7 @@ class ICLoraPipeline(BasePipeline):
             seed=seed + 2,
             sigma=start_sigma,
             initial_latent=video_tokens_up,
-            legacy_scalar_blend=True,
+            legacy_scalar_blend=not stage_2_ic_lora,
         )
 
         # Audio refined in stage 2
@@ -744,12 +792,9 @@ class ICLoraPipeline(BasePipeline):
         if self.low_memory:
             aggressive_cleanup()
 
-        # Control-aware refine appended reference tokens — strip them before
-        # unpatchify (mirrors the Stage 1 gen-token extraction). Legacy two-stage
-        # has no appended tokens, so its full latent unpatchifies as-is.
-        video_out = output_2.video_latent
-        if control_aware_refine:
-            video_out = video_out[:, : F * H_full * W_full, :]
+        # Strip the tokens appended to stage 2 (image-guide keyframes, the control-aware
+        # refine's reference) before unpatchify, as stage 1 does.
+        video_out = output_2.video_latent[:, : F * H_full * W_full, :]
         video_latent = self.video_patchifier.unpatchify(video_out, (F, H_full, W_full))
         audio_latent = self.audio_patchifier.unpatchify(output_2.audio_latent)
 
@@ -769,11 +814,15 @@ class ICLoraPipeline(BasePipeline):
         stage1_steps: int | None = None,
         stage2_steps: int | None = None,
         images: list[ImageConditioningInput | tuple[str, int, float]] | None = None,
+        loop_still_references: bool = False,
         conditioning_attention_strength: float = 1.0,
         skip_stage_2: bool = False,
         single_stage: bool = False,
+        stage_2_ic_lora: bool = False,
         upsample_only: bool = False,
         refine_steps: int | None = None,
+        sampler: str = "euler",
+        negative_prompt: str | None = None,
     ) -> str:
         """Generate IC-LoRA conditioned video+audio and save to file.
 
@@ -788,12 +837,16 @@ class ICLoraPipeline(BasePipeline):
             stage1_steps: Denoising steps for stage 1.
             stage2_steps: Denoising steps for stage 2.
             images: Optional list of (image_path, frame_index, strength) for I2V.
+            loop_still_references: Repeat one-frame references across the clip before encoding.
             conditioning_attention_strength: Attention strength for conditioning.
             skip_stage_2: Skip upscale + refine.
             single_stage: Full-res one-pass generation (Union Control topology).
+            stage_2_ic_lora: Keep the IC-LoRA and the full-res reference in Stage 2.
             upsample_only: Half-res gen + latent upsample, no refine (full-res output).
             refine_steps: With upsample_only, run an N-step control-aware refine
                 after the upsample (full-res control re-applied, IC-LoRA fused).
+            sampler: Single-stage sampler, as in generate().
+            negative_prompt: Negative prompt for CFG++, as in generate().
 
         Returns:
             Path to the output video file.
@@ -809,11 +862,15 @@ class ICLoraPipeline(BasePipeline):
             stage1_steps=stage1_steps,
             stage2_steps=stage2_steps,
             images=images,
+            loop_still_references=loop_still_references,
             conditioning_attention_strength=conditioning_attention_strength,
             skip_stage_2=skip_stage_2,
             single_stage=single_stage,
+            stage_2_ic_lora=stage_2_ic_lora,
             upsample_only=upsample_only,
             refine_steps=refine_steps,
+            sampler=sampler,
+            negative_prompt=negative_prompt,
         )
 
         # Free generation components to make room for decoders

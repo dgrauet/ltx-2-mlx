@@ -618,10 +618,11 @@ examples:
             "PATH alone defaults to FRAME_IDX=0 STRENGTH=1.0 (legacy single-image I2V). "
             "Repeatable to anchor multiple frames (e.g. --image foo.jpg 0 1.0 "
             "--image foo.jpg 96 1.0 to anchor both ends and preserve identity). "
-            "FRAME_IDX is the pixel frame index (0-based). "
+            "FRAME_IDX is the pixel frame index (0-based). A guide may sit outside the clip, as upstream: "
+            "a negative index is that many frames before frame 0 (-1 for a look still just before the shot), "
+            "an index >= the frame count is after the last frame. "
             "BINDING is auto (default when omitted: FRAME_IDX 0 replaces the first latent, later frames guide), replace (pins the still on a causal latent start: pixel frame 0 or 1 + 8 * k) or guide (a keyframe at any pixel frame); with one trailing token, a binding keyword selects BINDING and an integer selects CRF. "
-            "FRAME_IDX may be 'last' or negative (counted from the end), so an end "
-            "anchor follows the frame count --auto-duration picks. "
+            "FRAME_IDX may be 'last', so an end anchor follows the frame count --auto-duration picks. "
             "CRF (0 = no re-compression) defaults to the model's: 33 before LTX-2.4, 18 from 2.4. "
             "Mirrors upstream LTX_2_3 --image."
         ),
@@ -942,7 +943,7 @@ examples:
         help=(
             "[--distilled only] Image anchor for the new frames. Form: PATH [FRAME_IDX STRENGTH [BINDING] [CRF]], repeatable, "
             "as generate --distilled --image. FRAME_IDX counts the appended frames only: 0 is the first new frame, "
-            "'last' or -1 the last one (8 x --extend-frames new frames). Every anchor is a guide "
+            "'last' the last one (8 x --extend-frames new frames); an index outside them is refused. Every anchor is a guide "
             "(VideoConditionByKeyframeIndex), applied in both stages; BINDING replace is refused off frame 0. PATH alone means FRAME_IDX=0 STRENGTH=1.0."
         ),
     )
@@ -979,7 +980,14 @@ examples:
         nargs=2,
         metavar=("PATH", "STRENGTH"),
         required=True,
-        help="Reference control video and strength (repeatable). Example: --video-conditioning depth.mp4 1.0",
+        help=(
+            "Reference control video or still and strength (repeatable). Example: --video-conditioning depth.mp4 1.0"
+        ),
+    )
+    ic.add_argument(
+        "--loop-still-references",
+        action="store_true",
+        help="Repeat each one-frame reference over the clip before encoding (default: encode it once at t=0).",
     )
     ic.add_argument(
         "--image",
@@ -997,6 +1005,24 @@ examples:
     )
     ic.add_argument("--stage1-steps", type=int, default=None, help="Stage 1 denoising steps")
     ic.add_argument("--stage2-steps", type=int, default=None, help="Stage 2 denoising steps")
+    ic.add_argument(
+        "--sampler",
+        choices=("euler", "euler_ancestral_cfg_pp"),
+        default="euler",
+        help=(
+            "Stage-1 sampler (default: euler, deterministic). euler_ancestral_cfg_pp is the ancestral CFG++ "
+            "sampler at CFG scale 1: it needs --single-stage and runs a second forward on the negative prompt "
+            "at every step but the last, so a render costs about twice as much."
+        ),
+    )
+    ic.add_argument(
+        "--negative-prompt",
+        default=None,
+        help=(
+            "Negative prompt for --sampler euler_ancestral_cfg_pp (default: the upstream DEFAULT_NEGATIVE_PROMPT). "
+            "Rejected with the euler sampler, which has no negative pass."
+        ),
+    )
     ic.add_argument(
         "--conditioning-strength",
         type=float,
@@ -1033,6 +1059,15 @@ examples:
             "Single-stage full-resolution generation with the reference conditioning "
             "applied throughout (Comfy Union Control topology). No upsampler / Stage 2. "
             "Tracks the control signal more tightly than two-stage; slower at large res."
+        ),
+    )
+    ic.add_argument(
+        "--stage-2-ic-lora",
+        action="store_true",
+        help=(
+            "Keep the IC-LoRA and the reference video (re-encoded at full resolution) on stage 2 "
+            "instead of refining on the bare checkpoint, as upstream. Stage 2 attends over up to twice "
+            "the tokens. Ignored with --single-stage, --skip-stage-2 and --upsample-only."
         ),
     )
 
@@ -1842,6 +1877,12 @@ def _cmd_ic_lora(args: argparse.Namespace) -> None:
 
     from ltx_pipelines_mlx.ic_lora import ICLoraPipeline
 
+    # Refuse the sampler combinations the pipeline rejects before any model loads.
+    if args.sampler != "euler" and not args.single_stage:
+        raise SystemExit(f"--sampler {args.sampler} needs --single-stage.")
+    if args.sampler == "euler" and args.negative_prompt is not None:
+        raise SystemExit("--negative-prompt needs --sampler euler_ancestral_cfg_pp on ic-lora.")
+
     # Parse --lora pairs into (path, strength) tuples
     lora_paths = [(path, float(strength)) for path, strength in args.lora]
 
@@ -1855,6 +1896,8 @@ def _cmd_ic_lora(args: argparse.Namespace) -> None:
             topology = f"upsample + {args.refine_steps}-step control-aware refine (half-res gen + 2x upsample)"
         elif args.upsample_only:
             topology = "upsample-only (half-res gen + 2x upsample, no refine)"
+        elif args.stage_2_ic_lora and not args.skip_stage_2:
+            topology = "two-stage, IC-LoRA kept on stage 2"
         else:
             topology = "two-stage"
         print(f"Mode: IC-LoRA ({topology})")
@@ -1887,6 +1930,7 @@ def _cmd_ic_lora(args: argparse.Namespace) -> None:
         prompt=args.prompt,
         output_path=args.output,
         video_conditioning=video_conditioning,
+        loop_still_references=args.loop_still_references,
         height=args.height,
         width=args.width,
         num_frames=args.frames,
@@ -1896,8 +1940,11 @@ def _cmd_ic_lora(args: argparse.Namespace) -> None:
         stage2_steps=args.stage2_steps,
         images=args.images,
         conditioning_attention_strength=args.conditioning_strength,
+        sampler=args.sampler,
+        negative_prompt=args.negative_prompt,
         skip_stage_2=args.skip_stage_2,
         single_stage=args.single_stage,
+        stage_2_ic_lora=args.stage_2_ic_lora,
         upsample_only=args.upsample_only,
         refine_steps=args.refine_steps,
     )
