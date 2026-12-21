@@ -276,7 +276,7 @@ def _add_teacache_args(parser: argparse.ArgumentParser) -> None:
         help=(
             "generate --two-stage / --two-stages-hq and a2v (not --distilled / --dfr) only (LTX-2.3 packs): enable "
             "TeaCache stage-1 acceleration (opt-in, ~1.46x speedup on Euler at default "
-            "thresh; see CLAUDE.md)"
+            "thresh; see docs/reference/pipeline-internals.md)"
         ),
     )
     parser.add_argument(
