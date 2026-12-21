@@ -39,6 +39,8 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           HEAD_REF: ${{ github.head_ref }}
           DRAFT: ${{ github.event.pull_request.draft }}
+          PR_MATRIX: '["3.12"]'
+          FULL_MATRIX: '["3.11", "3.12"]'
         run: bash .github/scripts/ci-plan.sh
 
   lint:
