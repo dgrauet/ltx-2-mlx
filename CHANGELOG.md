@@ -47,65 +47,65 @@ stability guarantees.
 ### Features
 
 * **core:** unfused LoRAs under --low-ram block streaming ([#213](https://github.com/dgrauet/ltx-2-mlx/issues/213)) ([9e4a1a5](https://github.com/dgrauet/ltx-2-mlx/commit/9e4a1a54194460547a103334b5e06382724fbba6)), closes [#192](https://github.com/dgrauet/ltx-2-mlx/issues/192)
-* **pipelines:** audio-to-video on the DFR base path (a2v --dfr) ([#219](https://github.com/dgrauet/ltx-2-mlx/issues/219)) ([5fed9e2](https://github.com/dgrauet/ltx-2-mlx/commit/5fed9e2a588102c231658d2a2b7be1ef7bf350b4))
-* **pipelines:** capture and resume the distilled stage 1 (return_stage1 / stage1) ([#217](https://github.com/dgrauet/ltx-2-mlx/issues/217)) ([fa79407](https://github.com/dgrauet/ltx-2-mlx/commit/fa79407684ec3d5cc3955228b9e0a7312093e166))
-* prompt relay on the audio cross-attention (audio_attn2) ([#218](https://github.com/dgrauet/ltx-2-mlx/issues/218)) ([0879826](https://github.com/dgrauet/ltx-2-mlx/commit/087982635bc25d9037367d204e39a56db73b0254))
+* **pipelines:** audio-to-video on the DFR base path (a2v --dfr) ([#219](https://github.com/dgrauet/ltx-2-mlx/issues/219)) ([5fed9e2](https://github.com/dgrauet/ltx-2-mlx/commit/5fed9e2a588102c231658d2a2b7be1ef7bf350b4)). Contributed by [@Marian2110](https://github.com/Marian2110).
+* **pipelines:** capture and resume the distilled stage 1 (return_stage1 / stage1) ([#217](https://github.com/dgrauet/ltx-2-mlx/issues/217)) ([fa79407](https://github.com/dgrauet/ltx-2-mlx/commit/fa79407684ec3d5cc3955228b9e0a7312093e166)). Contributed by [@Marian2110](https://github.com/Marian2110).
+* prompt relay on the audio cross-attention (audio_attn2) ([#218](https://github.com/dgrauet/ltx-2-mlx/issues/218)) ([0879826](https://github.com/dgrauet/ltx-2-mlx/commit/087982635bc25d9037367d204e39a56db73b0254)). Contributed by [@Marian2110](https://github.com/Marian2110).
 
 
 ### Bug Fixes
 
-* **ic-lora:** run stage 2 on the reloaded clean transformer ([#220](https://github.com/dgrauet/ltx-2-mlx/issues/220)) ([5438924](https://github.com/dgrauet/ltx-2-mlx/commit/5438924f8cf950e6cad25549bc32612da5999548))
-* **pipelines:** evaluate the image encode and the a2v upsample before their encoder is freed ([#216](https://github.com/dgrauet/ltx-2-mlx/issues/216)) ([aaa3d51](https://github.com/dgrauet/ltx-2-mlx/commit/aaa3d5128cd1390ca543ab98e7d1abe4308e6274))
+* **ic-lora:** run stage 2 on the reloaded clean transformer ([#220](https://github.com/dgrauet/ltx-2-mlx/issues/220)) ([5438924](https://github.com/dgrauet/ltx-2-mlx/commit/5438924f8cf950e6cad25549bc32612da5999548)). Contributed by [@Marian2110](https://github.com/Marian2110).
+* **pipelines:** evaluate the image encode and the a2v upsample before their encoder is freed ([#216](https://github.com/dgrauet/ltx-2-mlx/issues/216)) ([aaa3d51](https://github.com/dgrauet/ltx-2-mlx/commit/aaa3d5128cd1390ca543ab98e7d1abe4308e6274)). Contributed by [@Marian2110](https://github.com/Marian2110).
 * **pipelines:** refuse stage-1 resume on DFR and 2.3 packs before the a2v --dfr audio encode ([#224](https://github.com/dgrauet/ltx-2-mlx/issues/224)) ([4fee375](https://github.com/dgrauet/ltx-2-mlx/commit/4fee3756660860b47e5a4a21580226cda7460847))
-* **pipelines:** retake regenerates the audio tokens that overlap the window in time ([#222](https://github.com/dgrauet/ltx-2-mlx/issues/222)) ([fc399f3](https://github.com/dgrauet/ltx-2-mlx/commit/fc399f3e911fff960aaa23b54288b4062d6e48ea))
+* **pipelines:** retake regenerates the audio tokens that overlap the window in time ([#222](https://github.com/dgrauet/ltx-2-mlx/issues/222)) ([fc399f3](https://github.com/dgrauet/ltx-2-mlx/commit/fc399f3e911fff960aaa23b54288b4062d6e48ea)). Contributed by [@Marian2110](https://github.com/Marian2110).
 
 
 ### Documentation
 
 * align docs and CLI help with the code before 0.17.0 ([#225](https://github.com/dgrauet/ltx-2-mlx/issues/225)) ([e7e03fc](https://github.com/dgrauet/ltx-2-mlx/commit/e7e03fcbdaa6993368237c40b4d7aa4055b6ac0f))
-* ic-lora runs on 2.5 with the published 2.5 IC-LoRAs ([#221](https://github.com/dgrauet/ltx-2-mlx/issues/221)) ([1b99b83](https://github.com/dgrauet/ltx-2-mlx/commit/1b99b83f7934ad359a2d82b509b67220c35de23f))
+* ic-lora runs on 2.5 with the published 2.5 IC-LoRAs ([#221](https://github.com/dgrauet/ltx-2-mlx/issues/221)) ([1b99b83](https://github.com/dgrauet/ltx-2-mlx/commit/1b99b83f7934ad359a2d82b509b67220c35de23f)). Contributed by [@Marian2110](https://github.com/Marian2110).
 
 ## [0.16.3](https://github.com/dgrauet/ltx-2-mlx/compare/v0.16.2...v0.16.3) (2026-10-09)
 
 
 ### Features
 
-* distilled audio-to-video (a2v --distilled) ([#201](https://github.com/dgrauet/ltx-2-mlx/issues/201)) ([51a9967](https://github.com/dgrauet/ltx-2-mlx/commit/51a9967df86fd7a9811244a7bd9872155c370c02))
-* distilled extend (extend --distilled) ([#209](https://github.com/dgrauet/ltx-2-mlx/issues/209)) ([04e2dd0](https://github.com/dgrauet/ltx-2-mlx/commit/04e2dd00795fcceb3fae65694f7eb8d87fa92d45))
-* distilled retake (retake --distilled) ([#204](https://github.com/dgrauet/ltx-2-mlx/issues/204)) ([3e292d7](https://github.com/dgrauet/ltx-2-mlx/commit/3e292d7957e5d1f3540ae26eb624d7558ca049e6))
-* normalized attention guidance (nag) for the distilled path ([#207](https://github.com/dgrauet/ltx-2-mlx/issues/207)) ([88e1d35](https://github.com/dgrauet/ltx-2-mlx/commit/88e1d356e157561cbf0fbb949dd8c6a578118b6e))
+* distilled audio-to-video (a2v --distilled) ([#201](https://github.com/dgrauet/ltx-2-mlx/issues/201)) ([51a9967](https://github.com/dgrauet/ltx-2-mlx/commit/51a9967df86fd7a9811244a7bd9872155c370c02)). Contributed by [@Marian2110](https://github.com/Marian2110).
+* distilled extend (extend --distilled) ([#209](https://github.com/dgrauet/ltx-2-mlx/issues/209)) ([04e2dd0](https://github.com/dgrauet/ltx-2-mlx/commit/04e2dd00795fcceb3fae65694f7eb8d87fa92d45)). Contributed by [@Marian2110](https://github.com/Marian2110).
+* distilled retake (retake --distilled) ([#204](https://github.com/dgrauet/ltx-2-mlx/issues/204)) ([3e292d7](https://github.com/dgrauet/ltx-2-mlx/commit/3e292d7957e5d1f3540ae26eb624d7558ca049e6)). Contributed by [@Marian2110](https://github.com/Marian2110).
+* normalized attention guidance (nag) for the distilled path ([#207](https://github.com/dgrauet/ltx-2-mlx/issues/207)) ([88e1d35](https://github.com/dgrauet/ltx-2-mlx/commit/88e1d356e157561cbf0fbb949dd8c6a578118b6e)). Contributed by [@Marian2110](https://github.com/Marian2110).
 
 
 ### Bug Fixes
 
-* **a2v:** evaluate the source audio tokens before freeing the audio encoder ([#208](https://github.com/dgrauet/ltx-2-mlx/issues/208)) ([9c8c05e](https://github.com/dgrauet/ltx-2-mlx/commit/9c8c05ebc33a2b3b59ea57cab84e366383f9534a))
-* **pipelines:** evaluate the retake source encode before the DiT loads, tile it like upstream ([#203](https://github.com/dgrauet/ltx-2-mlx/issues/203)) ([51b0332](https://github.com/dgrauet/ltx-2-mlx/commit/51b0332bd9d5f6560f8a34b2888daef33598d37a))
+* **a2v:** evaluate the source audio tokens before freeing the audio encoder ([#208](https://github.com/dgrauet/ltx-2-mlx/issues/208)) ([9c8c05e](https://github.com/dgrauet/ltx-2-mlx/commit/9c8c05ebc33a2b3b59ea57cab84e366383f9534a)). Contributed by [@Marian2110](https://github.com/Marian2110).
+* **pipelines:** evaluate the retake source encode before the DiT loads, tile it like upstream ([#203](https://github.com/dgrauet/ltx-2-mlx/issues/203)) ([51b0332](https://github.com/dgrauet/ltx-2-mlx/commit/51b0332bd9d5f6560f8a34b2888daef33598d37a)). Contributed by [@Marian2110](https://github.com/Marian2110).
 
 
 ### Documentation
 
 * align docs and CLI help with the code before 0.16.3 ([#210](https://github.com/dgrauet/ltx-2-mlx/issues/210)) ([00ca7c0](https://github.com/dgrauet/ltx-2-mlx/commit/00ca7c03fbef19c6d9f6ad43db69ec9b5716fd38))
-* generate --distilled with start and end images as a faster keyframe alternative on 2.5 ([#206](https://github.com/dgrauet/ltx-2-mlx/issues/206)) ([d70f6af](https://github.com/dgrauet/ltx-2-mlx/commit/d70f6afec9db6c06b2b57cf36b25ff9178767775))
+* generate --distilled with start and end images as a faster keyframe alternative on 2.5 ([#206](https://github.com/dgrauet/ltx-2-mlx/issues/206)) ([d70f6af](https://github.com/dgrauet/ltx-2-mlx/commit/d70f6afec9db6c06b2b57cf36b25ff9178767775)). Contributed by [@Marian2110](https://github.com/Marian2110).
 
 ## [0.16.2](https://github.com/dgrauet/ltx-2-mlx/compare/v0.16.1...v0.16.2) (2026-10-07)
 
 
 ### Features
 
-* **core:** opt-in block-sparse video self-attention for the distilled stage 2 (LTX2_SOL_TAU) ([#196](https://github.com/dgrauet/ltx-2-mlx/issues/196)) ([eed73a2](https://github.com/dgrauet/ltx-2-mlx/commit/eed73a245134ff576386732d4441224b53427dfb))
+* **core:** opt-in block-sparse video self-attention for the distilled stage 2 (LTX2_SOL_TAU) ([#196](https://github.com/dgrauet/ltx-2-mlx/issues/196)) ([eed73a2](https://github.com/dgrauet/ltx-2-mlx/commit/eed73a245134ff576386732d4441224b53427dfb)). Contributed by [@Marian2110](https://github.com/Marian2110).
 
 
 ### Bug Fixes
 
 * center-crop control videos like upstream video_preprocess ([#198](https://github.com/dgrauet/ltx-2-mlx/issues/198)) ([8605f32](https://github.com/dgrauet/ltx-2-mlx/commit/8605f326edb736e50922f5fc40c01778e8a6d17a)), closes [#194](https://github.com/dgrauet/ltx-2-mlx/issues/194)
-* **samplers:** res2s re-applies the conditioning mask after SDE noise injection ([#200](https://github.com/dgrauet/ltx-2-mlx/issues/200)) ([82d362f](https://github.com/dgrauet/ltx-2-mlx/commit/82d362fbf7af9433220bcae266063157a7d13d8e))
+* **samplers:** res2s re-applies the conditioning mask after SDE noise injection ([#200](https://github.com/dgrauet/ltx-2-mlx/issues/200)) ([82d362f](https://github.com/dgrauet/ltx-2-mlx/commit/82d362fbf7af9433220bcae266063157a7d13d8e)). Contributed by [@0x45455844](https://github.com/0x45455844).
 
 ## [0.16.1](https://github.com/dgrauet/ltx-2-mlx/compare/v0.16.0...v0.16.1) (2026-10-06)
 
 
 ### Features
 
-* **core:** opt-in unfused LoRA adapters (LTX2_LORA_MODE=unfused) ([#191](https://github.com/dgrauet/ltx-2-mlx/issues/191)) ([43c1a9e](https://github.com/dgrauet/ltx-2-mlx/commit/43c1a9e6585939c88d6998013bed9fbbe73cff2d))
+* **core:** opt-in unfused LoRA adapters (LTX2_LORA_MODE=unfused) ([#191](https://github.com/dgrauet/ltx-2-mlx/issues/191)) ([43c1a9e](https://github.com/dgrauet/ltx-2-mlx/commit/43c1a9e6585939c88d6998013bed9fbbe73cff2d)). Contributed by [@Marian2110](https://github.com/Marian2110).
 
 
 ### Bug Fixes
@@ -122,16 +122,16 @@ stability guarantees.
 ### Features
 
 * acescct colour, hlg and exr media for hdr ([#182](https://github.com/dgrauet/ltx-2-mlx/issues/182)) ([e4bf87d](https://github.com/dgrauet/ltx-2-mlx/commit/e4bf87db55185a70602ad4ca31b2a8418fd5eb3b))
-* **core:** opt-in float16 compute for DiT attention and feed-forward (LTX2_COMPUTE_DTYPE) ([#171](https://github.com/dgrauet/ltx-2-mlx/issues/171)) ([b2b813d](https://github.com/dgrauet/ltx-2-mlx/commit/b2b813df18a58dcd11c7d38df399cb92cdc7f395))
+* **core:** opt-in float16 compute for DiT attention and feed-forward (LTX2_COMPUTE_DTYPE) ([#171](https://github.com/dgrauet/ltx-2-mlx/issues/171)) ([b2b813d](https://github.com/dgrauet/ltx-2-mlx/commit/b2b813df18a58dcd11c7d38df399cb92cdc7f395)). Contributed by [@Marian2110](https://github.com/Marian2110).
 * **core:** run the DiT without an audio stream ([#181](https://github.com/dgrauet/ltx-2-mlx/issues/181)) ([2131415](https://github.com/dgrauet/ltx-2-mlx/commit/213141573e3f017c511d0d2de1fe6c79a381e616))
-* **pipelines:** accept `last` and negative FRAME_IDX in --image ([#167](https://github.com/dgrauet/ltx-2-mlx/issues/167)) ([d3785c5](https://github.com/dgrauet/ltx-2-mlx/commit/d3785c54e68fd456bb8cf79a3e4e58ef981e130e))
+* **pipelines:** accept `last` and negative FRAME_IDX in --image ([#167](https://github.com/dgrauet/ltx-2-mlx/issues/167)) ([d3785c5](https://github.com/dgrauet/ltx-2-mlx/commit/d3785c54e68fd456bb8cf79a3e4e58ef981e130e)). Contributed by [@nefayran](https://github.com/nefayran).
 * replace hdr-ic-lora with the upstream ACEScct SDR-to-HDR pipeline ([#183](https://github.com/dgrauet/ltx-2-mlx/issues/183)) ([0e9f642](https://github.com/dgrauet/ltx-2-mlx/commit/0e9f64223557b44c67c9db5456c8b5d6882ee5c3))
 
 
 ### Bug Fixes
 
 * **cli:** stop accepting --tile-* on pipelines that ignore it ([#178](https://github.com/dgrauet/ltx-2-mlx/issues/178)) ([08facfe](https://github.com/dgrauet/ltx-2-mlx/commit/08facfe67d0d2305342ae351d1d970573bb95ca3))
-* **loader:** keep the scales/biases dtype when fusing a LoRA into a quantized weight ([#186](https://github.com/dgrauet/ltx-2-mlx/issues/186)) ([f3c5bad](https://github.com/dgrauet/ltx-2-mlx/commit/f3c5bad7d559aa26843f873a10aa1b730691e8ab))
+* **loader:** keep the scales/biases dtype when fusing a LoRA into a quantized weight ([#186](https://github.com/dgrauet/ltx-2-mlx/issues/186)) ([f3c5bad](https://github.com/dgrauet/ltx-2-mlx/commit/f3c5bad7d559aa26843f873a10aa1b730691e8ab)). Contributed by [@Marian2110](https://github.com/Marian2110).
 * **pipelines:** floor off-grid frame counts before sizing the audio ([#177](https://github.com/dgrauet/ltx-2-mlx/issues/177)) ([ee1d585](https://github.com/dgrauet/ltx-2-mlx/commit/ee1d585222c28336a5d900d903274f9f0c9c1c0a))
 * **pipelines:** freeze the stage-2 audio of the two-stage pipeline ([#173](https://github.com/dgrauet/ltx-2-mlx/issues/173)) ([6f05eaa](https://github.com/dgrauet/ltx-2-mlx/commit/6f05eaaa3094989c8d1c0f65a9be4f953b2b82c0))
 * **pipelines:** honour --frame-rate in a2v positions and keyframe audio length ([#176](https://github.com/dgrauet/ltx-2-mlx/issues/176)) ([4254a8f](https://github.com/dgrauet/ltx-2-mlx/commit/4254a8f5e77145027647b4c0af3bf693bcbb7a8e))
@@ -142,7 +142,7 @@ stability guarantees.
 * **pipelines:** sample LTX-2.5 distilled stage 2 with ancestral Euler ([#172](https://github.com/dgrauet/ltx-2-mlx/issues/172)) ([5c1ca4a](https://github.com/dgrauet/ltx-2-mlx/commit/5c1ca4a3f416751149be572cdcff34b72f260852))
 * **pipelines:** start DFR temporal tiles on a keyframe plane with a pinned prefix ([#179](https://github.com/dgrauet/ltx-2-mlx/issues/179)) ([57794bb](https://github.com/dgrauet/ltx-2-mlx/commit/57794bb08ddd38443806865a5421b2addffcbcc5))
 * stop hdr-ic-lora crashing under LTX2_COMPUTE_DTYPE, plus pre-release audit fixes ([#189](https://github.com/dgrauet/ltx-2-mlx/issues/189)) ([552b512](https://github.com/dgrauet/ltx-2-mlx/commit/552b5129b3887870231c75a735d8ddcb13aca877))
-* **trainer:** save LoRA factors C-contiguous ([#169](https://github.com/dgrauet/ltx-2-mlx/issues/169)) ([4b18bc6](https://github.com/dgrauet/ltx-2-mlx/commit/4b18bc6828e0a57e7b77e70848ca2b1bfcf06201))
+* **trainer:** save LoRA factors C-contiguous ([#169](https://github.com/dgrauet/ltx-2-mlx/issues/169)) ([4b18bc6](https://github.com/dgrauet/ltx-2-mlx/commit/4b18bc6828e0a57e7b77e70848ca2b1bfcf06201)). Contributed by [@tanis2000](https://github.com/tanis2000).
 
 
 ### Documentation
@@ -154,13 +154,13 @@ stability guarantees.
 
 ### Features
 
-* **pipelines:** TeaCache stage-1 acceleration for a2v ([#129](https://github.com/dgrauet/ltx-2-mlx/issues/129)) ([45d1b70](https://github.com/dgrauet/ltx-2-mlx/commit/45d1b7006d328035e4351ba0fb99b27192ba6c1a))
+* **pipelines:** TeaCache stage-1 acceleration for a2v ([#129](https://github.com/dgrauet/ltx-2-mlx/issues/129)) ([45d1b70](https://github.com/dgrauet/ltx-2-mlx/commit/45d1b7006d328035e4351ba0fb99b27192ba6c1a)). Contributed by [@jsirish](https://github.com/jsirish).
 
 
 ### Bug Fixes
 
-* **core:** run the DurationHead pooler attention through fused SDPA ([#124](https://github.com/dgrauet/ltx-2-mlx/issues/124)) ([3e4ea99](https://github.com/dgrauet/ltx-2-mlx/commit/3e4ea99c1eb41f1678ed5904bdb6cd23522f9d20))
-* **pipelines:** keep the terminal sigma when stage steps are shortened ([#141](https://github.com/dgrauet/ltx-2-mlx/issues/141)) ([14ee96f](https://github.com/dgrauet/ltx-2-mlx/commit/14ee96f5267515149faa3427d16c6b8c18a5c10c))
+* **core:** run the DurationHead pooler attention through fused SDPA ([#124](https://github.com/dgrauet/ltx-2-mlx/issues/124)) ([3e4ea99](https://github.com/dgrauet/ltx-2-mlx/commit/3e4ea99c1eb41f1678ed5904bdb6cd23522f9d20)). Contributed by [@bahaehmimdi](https://github.com/bahaehmimdi).
+* **pipelines:** keep the terminal sigma when stage steps are shortened ([#141](https://github.com/dgrauet/ltx-2-mlx/issues/141)) ([14ee96f](https://github.com/dgrauet/ltx-2-mlx/commit/14ee96f5267515149faa3427d16c6b8c18a5c10c)). Contributed by [@coeyai](https://github.com/coeyai).
 * **pipelines:** reject a2v audio shorter than the requested clip ([#165](https://github.com/dgrauet/ltx-2-mlx/issues/165)) ([7db16c2](https://github.com/dgrauet/ltx-2-mlx/commit/7db16c2d2c1a7bdf0be18a55fc03121c5ad4ba7c)), closes [#164](https://github.com/dgrauet/ltx-2-mlx/issues/164)
 * **scripts:** pass frame_rate in calibrate_teacache, clear ty findings, make ty blocking ([#166](https://github.com/dgrauet/ltx-2-mlx/issues/166)) ([1d3f522](https://github.com/dgrauet/ltx-2-mlx/commit/1d3f5227b03330c0665b5a97d4c58d42e7e7ade4))
 
@@ -333,7 +333,7 @@ stability guarantees.
 
 ### Performance Improvements
 
-* **media:** zero-copy frame/audio writes, opt-in write overlap ([#83](https://github.com/dgrauet/ltx-2-mlx/issues/83)) ([0d536c9](https://github.com/dgrauet/ltx-2-mlx/commit/0d536c90e20f22404d4021699251fc13eb09fa17))
+* **media:** zero-copy frame/audio writes, opt-in write overlap ([#83](https://github.com/dgrauet/ltx-2-mlx/issues/83)) ([0d536c9](https://github.com/dgrauet/ltx-2-mlx/commit/0d536c90e20f22404d4021699251fc13eb09fa17)). Contributed by [@nuclearspike](https://github.com/nuclearspike).
 
 ## [0.14.22](https://github.com/dgrauet/ltx-2-mlx/compare/v0.14.21...v0.14.22) (2026-08-22)
 
@@ -347,7 +347,7 @@ stability guarantees.
 
 ### Features
 
-* stepwise previews during generation ([#88](https://github.com/dgrauet/ltx-2-mlx/issues/88)) ([a42db21](https://github.com/dgrauet/ltx-2-mlx/commit/a42db21d39af53abdd57552b2952d95b74fe1d1a))
+* stepwise previews during generation ([#88](https://github.com/dgrauet/ltx-2-mlx/issues/88)) ([a42db21](https://github.com/dgrauet/ltx-2-mlx/commit/a42db21d39af53abdd57552b2952d95b74fe1d1a)). Contributed by [@plz12345](https://github.com/plz12345).
 
 ## [0.14.20](https://github.com/dgrauet/ltx-2-mlx/compare/v0.14.19...v0.14.20) (2026-08-14)
 
@@ -370,7 +370,7 @@ stability guarantees.
 
 ### Features
 
-* warn on output dimension snapping via shared helper ([#72](https://github.com/dgrauet/ltx-2-mlx/issues/72)) ([42ea2bb](https://github.com/dgrauet/ltx-2-mlx/commit/42ea2bb6dc29e9ff974def828d95de192ef11393))
+* warn on output dimension snapping via shared helper ([#72](https://github.com/dgrauet/ltx-2-mlx/issues/72)) ([42ea2bb](https://github.com/dgrauet/ltx-2-mlx/commit/42ea2bb6dc29e9ff974def828d95de192ef11393)). Contributed by [@plz12345](https://github.com/plz12345).
 
 
 ### Documentation
@@ -382,7 +382,7 @@ stability guarantees.
 
 ### Features
 
-* ic-lora --upsample-only + control-aware --refine-steps ([#68](https://github.com/dgrauet/ltx-2-mlx/issues/68)) ([16580db](https://github.com/dgrauet/ltx-2-mlx/commit/16580db376888316803505d5e163048cc902ec93))
+* ic-lora --upsample-only + control-aware --refine-steps ([#68](https://github.com/dgrauet/ltx-2-mlx/issues/68)) ([16580db](https://github.com/dgrauet/ltx-2-mlx/commit/16580db376888316803505d5e163048cc902ec93)). Contributed by [@plz12345](https://github.com/plz12345).
 
 
 ### Documentation
@@ -394,20 +394,20 @@ stability guarantees.
 
 ### Features
 
-* Prompt Relay temporal prompt gating ([#61](https://github.com/dgrauet/ltx-2-mlx/issues/61)) ([b9aa475](https://github.com/dgrauet/ltx-2-mlx/commit/b9aa475ac90ebc2bbfe1dffd97ee6bdee5a823f5))
+* Prompt Relay temporal prompt gating ([#61](https://github.com/dgrauet/ltx-2-mlx/issues/61)) ([b9aa475](https://github.com/dgrauet/ltx-2-mlx/commit/b9aa475ac90ebc2bbfe1dffd97ee6bdee5a823f5)). Contributed by [@plz12345](https://github.com/plz12345).
 
 
 ### Bug Fixes
 
-* ic-lora dev-mode fuses distilled lora in the main pass; add --single-stage ([#63](https://github.com/dgrauet/ltx-2-mlx/issues/63)) ([dcaf982](https://github.com/dgrauet/ltx-2-mlx/commit/dcaf982be68dd2e893eca4d5851a4ab31f71ca55))
-* support quantized transformers at any group_size (not just 64) ([#60](https://github.com/dgrauet/ltx-2-mlx/issues/60)) ([9af01c8](https://github.com/dgrauet/ltx-2-mlx/commit/9af01c8fe318089abf042d33443fb815877e56d7))
+* ic-lora dev-mode fuses distilled lora in the main pass; add --single-stage ([#63](https://github.com/dgrauet/ltx-2-mlx/issues/63)) ([dcaf982](https://github.com/dgrauet/ltx-2-mlx/commit/dcaf982be68dd2e893eca4d5851a4ab31f71ca55)). Contributed by [@plz12345](https://github.com/plz12345).
+* support quantized transformers at any group_size (not just 64) ([#60](https://github.com/dgrauet/ltx-2-mlx/issues/60)) ([9af01c8](https://github.com/dgrauet/ltx-2-mlx/commit/9af01c8fe318089abf042d33443fb815877e56d7)). Contributed by [@plz12345](https://github.com/plz12345).
 
 ## [0.14.15](https://github.com/dgrauet/ltx-2-mlx/compare/v0.14.14...v0.14.15) (2026-07-01)
 
 
 ### Bug Fixes
 
-* add missing frame_rate to combined_image_conditionings, fixing a2v/lipdub with image conditioning ([#56](https://github.com/dgrauet/ltx-2-mlx/issues/56)) ([cc0cacc](https://github.com/dgrauet/ltx-2-mlx/commit/cc0caccc4287855c56ba56628b5346b55f192c37))
+* add missing frame_rate to combined_image_conditionings, fixing a2v/lipdub with image conditioning ([#56](https://github.com/dgrauet/ltx-2-mlx/issues/56)) ([cc0cacc](https://github.com/dgrauet/ltx-2-mlx/commit/cc0caccc4287855c56ba56628b5346b55f192c37)). Contributed by [@cheribral](https://github.com/cheribral).
 * do not truncate muxed video to shortest stream in VAE decode ([#58](https://github.com/dgrauet/ltx-2-mlx/issues/58)) ([d9f566a](https://github.com/dgrauet/ltx-2-mlx/commit/d9f566a641294a8562e9776ba343263771c26f70))
 
 ## [0.14.14](https://github.com/dgrauet/ltx-2-mlx/compare/v0.14.13...v0.14.14) (2026-06-29)
@@ -1117,6 +1117,11 @@ release.
   conditioning to `iclora_utils.append_ic_lora_reference_video_conditionings`.
   -151 LOC net. Public API unchanged. Bit-exact regression validated
   against the pre-refactor Q20 baseline (SHA256 match).
+
+### Fixed
+
+- Metal watchdog eval guards extended to all Apple Silicon Macs
+  ([#3](https://github.com/dgrauet/ltx-2-mlx/pull/3)). Contributed by [@colinbdesign](https://github.com/colinbdesign).
 
 ## [0.11.0] - 2026-05-11
 
