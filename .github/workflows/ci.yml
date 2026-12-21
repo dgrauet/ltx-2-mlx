@@ -5,13 +5,42 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
-    # `edited` matters: commitlint checks the PR title, and without it a title
-    # fixed after a red run never re-runs, leaving the check stuck red until an
-    # unrelated commit is pushed. The other three are the default set, which
-    # naming any type at all would otherwise drop.
-    types: [opened, synchronize, reopened, edited]
+    # No `edited`: a title or body edit (even on a merged PR) would re-run the whole
+    # suite. The PR title is linted by pr-title.yml, which does listen to `edited`.
+    # `ready_for_review` starts the macOS tests when a draft is marked ready.
+    types: [opened, synchronize, reopened, ready_for_review]
+  # Full matrix once a week (skipped when main did not change) and on demand.
+  schedule:
+    - cron: "0 5 * * 1"
+  workflow_dispatch:
+
+# A new push to a PR cancels its previous run instead of queueing behind it.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Decides whether the macOS test job runs and on which Python versions; see
+  # .github/scripts/ci-plan.sh for the policy (macOS runners are scarce, the full gate
+  # runs locally before pushing).
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      run_tests: ${{ steps.plan.outputs.run_tests }}
+      pythons: ${{ steps.plan.outputs.pythons }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REF: ${{ github.head_ref }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+        run: bash .github/scripts/ci-plan.sh
+
   lint:
     runs-on: ubuntu-latest
     steps:
@@ -54,13 +83,15 @@ jobs:
           "
 
   test:
+    needs: plan
+    if: needs.plan.outputs.run_tests == 'true'
     runs-on: macos-15
     # A wedged Metal command buffer on the M1 runners once burned the full 6 h
     # default; the suite normally finishes in ~2 min.
     timeout-minutes: 45
     strategy:
       matrix:
-        python-version: ["3.11", "3.12"]
+        python-version: ${{ fromJSON(needs.plan.outputs.pythons) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
@@ -75,18 +106,10 @@ jobs:
       # exceeds 10 min, so a GPU-side hang leaves a usable trace in the log.
       - run: uv run pytest tests/ -v -m "not slow" --tb=short -o faulthandler_timeout=600
 
-  # Lints the pull request TITLE, not the individual commits.
-  #
-  # Squash is the only merge method, and `squash_merge_commit_title` is
-  # PR_TITLE, so the PR title is the subject that lands on main and the one
-  # release-please reads to pick a version bump. The commits inside a PR are
-  # discarded by the squash, so requiring conventional-commit subjects on them
-  # asked contributors to reword messages that never reach the history the rule
-  # exists to protect -- see the #83 thread.
-  #
-  # The push branch is a backstop: on main the squashed subject is the PR title,
-  # so linting it catches anything that reached main another way.
+  # Backstop on main: the squashed subject is the PR title (linted by pr-title.yml), so
+  # this catches anything that reached main another way.
   commitlint:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -97,13 +120,5 @@ jobs:
           node-version: "22"
       - name: Install commitlint
         run: npm install --no-save @commitlint/cli @commitlint/config-conventional
-      - name: Lint the pull request title
-        if: github.event_name == 'pull_request'
-        # Via env, never interpolated into the script: a PR title is
-        # attacker-controlled text and would otherwise be a command injection.
-        env:
-          PR_TITLE: ${{ github.event.pull_request.title }}
-        run: printf '%s\n' "$PR_TITLE" | npx commitlint
       - name: Lint the pushed commit
-        if: github.event_name == 'push'
         run: npx commitlint --from HEAD~1 --to HEAD

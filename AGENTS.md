@@ -155,9 +155,18 @@ and applies to every consumer of the package.
 
 ### Branch & PR discipline
 
-- `main` is **protected**: PR required, CI green required (`lint` +
-  `syntax` strict, plus `test (3.11)` / `test (3.12)` / `commitlint`),
-  no force-push, no deletion. Direct push is blocked.
+- `main` is **protected**: PR required, `lint` + `syntax` required (strict:
+  branch up to date with `main`), no force-push, no deletion. Direct push is
+  blocked.
+- **macOS CI is a final check, not the dev loop.** GitHub's macOS runners are
+  scarce (jobs can queue for hours), so run the full gate locally before
+  pushing (`uv run ruff check packages/ tests/`,
+  `uv run ruff format --check packages/ tests/`, `uv run ty check`,
+  `uv run pytest tests/ -m "not slow"`) and push a PR once it is ready, not
+  every commit. The `test` job runs Python 3.12 only on PRs, the full matrix on
+  release PRs, weekly and on demand (`gh workflow run CI`), and is skipped on
+  draft PRs, docs-only changes and pushes to `main`
+  (`.github/scripts/ci-plan.sh`). The PR title is linted by `pr-title.yml`.
 - One PR = one logical concern. Split mixed work into multiple PRs so
   each carries a coherent version bump (see PR #8/#9/#10 splitting the
   upstream PR #212 sync into additive / default-changes / new-pipeline).
