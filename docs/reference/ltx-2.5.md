@@ -176,14 +176,16 @@ before any model load and turns `GatedRepoError` into a `PermissionError` naming
 (accept it once with the logged-in account). `_attach_detailing_lora` then resolves (downloads on first use) and attaches
 `Lightricks/LTX-2.5-22b-IC-LoRA-Pixel-Spatial-Upscaler` at a fixed strength of 0.5
 (`DETAILING_LORA_STRENGTH`, not a user knob) to the resident distilled transformer right before
-stage 2, mirroring `ICLoraPipeline._fuse_loras`: under `--low-ram` it appends a `BlockLoraSource`
-(fused per block bind, or run-time adapters with `LTX2_LORA_MODE=unfused`); otherwise it fuses in place and re-quantizes, since stage 1 is finished
+stage 2, mirroring `ICLoraPipeline._fuse_loras`. On a pack below 8 bits (or with
+`LTX2_LORA_MODE=unfused`) it is attached as run-time adapters, which the temporal rounds detach in
+place. Otherwise it is fused: per block bind under `--low-ram` (a `BlockLoraSource`), else in place with
+a re-quantization, since stage 1 is finished
 and the transformer is never reused clean afterward.
 
 **Audio.** A stage-2 audio state is created and denoised jointly with the video (as upstream), but
 its result is discarded; the shipped audio is stage 1's (unpatchified and trimmed to the
 requested duration in audio tokens), matching upstream. Under `--low-ram`, stage 2's per-forward
-time also includes the per-bind detailing LoRA fusion (dequantize -> fuse -> requantize on every
+time also includes, when the LoRA is fused, the per-bind detailing LoRA fusion (dequantize -> fuse -> requantize on every
 block bind of every step).
 
 **Keyframe-aware decode.** `_decode_and_save_video` (overridden on `DFRPipeline`) builds a
@@ -333,7 +335,7 @@ dtype on entry (like the conv decoder) and the same decode peaks at ~12 GB (5.8 
 | `DurationHead` / auto-duration (`-f` optional) | supported — `-f` defaults to `AutoDuration()` on `--one-stage`/`--distilled`/`--two-stage`/`--two-stages-hq`/`--dfr`; `--auto-duration MIN:MAX` overrides the clamp. Absent on 2.3 packs, where omitting `-f` now raises immediately (see "Auto-Duration" above) |
 | `a2v` | supported — validated e2e on 2.5 (deterministic, conditioned audio faithfully reconstructed at -36.2 dB). `a2v --distilled` (Experimental): validated e2e on 2.5 q8 at 512×768×49 (± `--low-ram`) and 704×1280×121/241; `a2v --dfr` (Experimental): validated e2e on 2.5 q8 at 768×512×121 and 768×512×113 |
 | `retake`, `extend` | supported — validated e2e on 2.5 (retake deterministic ×2; extend +N latent frames). `--low-ram` wired (mirrors upstream `offload_mode`): 49-frame retake that OOM'd now peaks at 13.8 GB. `retake --distilled` (Experimental): validated e2e on 2.5 q8 at 512×768×49 and 704×1280×121; `extend --distilled` (Experimental): validated e2e on 2.5 q8 at 704×1280, 10 s + 4 s (see Retake / Extend Example) |
-| `ic-lora` | runs with the IC-LoRAs Lightricks has published for 2.5 (`Lightricks/LTX-2.5-22b-IC-LoRA-*`); run end to end with Refine-Details at 768×512×49 (M1 Max, q8, float16: 140 s fused, 127 s with `LTX2_LORA_MODE=unfused`). `--stage-2-ic-lora` keeps the IC-LoRA in stage 2 as upstream; longer multi-stage plans (`ICLoraPipeline(stages=...)`, tiled stages) are not ported |
+| `ic-lora` | runs with the IC-LoRAs Lightricks has published for 2.5 (`Lightricks/LTX-2.5-22b-IC-LoRA-*`); run end to end with Refine-Details at 768×512×49 (M1 Max, q8, float16: 140 s fused, 127 s with `LTX2_LORA_MODE=unfused`) and with Colorization at 1024×576×49 on q4, where IC-LoRAs are applied unfused by default (M2 Pro: 802 s, against 761 s fused, which left the clip gray; [LoRA mode](metal-and-runtime.md#lora-mode-ltx2_lora_mode)). `--stage-2-ic-lora` keeps the IC-LoRA in stage 2 as upstream; longer multi-stage plans (`ICLoraPipeline(stages=...)`, tiled stages) are not ported |
 | `lipdub` | not yet on 2.5 (no 2.5 Dub-It LoRA published) |
 | `hdr-ic-lora` | supported, **2.5 only** (upstream v1.4 SDR-to-HDR IC-LoRA, ACEScct); Experimental, validated end to end on real weights (see "HDR IC-LoRA Pipeline" › Status) |
 | `enhance` / `--enhance-prompt` | raises `NotImplementedError` (`_guard_enhance_not_gemma4`) — Gemma 3 only |

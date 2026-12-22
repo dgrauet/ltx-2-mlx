@@ -20,7 +20,7 @@ import mlx.core as mx
 from ltx_core_mlx.components.patchifiers import AudioPatchifier, VideoLatentPatchifier
 from ltx_core_mlx.conditioning.types.latent_cond import LatentState
 from ltx_core_mlx.guidance.nag import NAGConfig, NAGGuidance
-from ltx_core_mlx.loader.lora_adapters import lora_mode_from_env
+from ltx_core_mlx.loader.lora_adapters import LORA_MODE_AUTO, lora_mode_from_env, resolve_lora_mode
 from ltx_core_mlx.model.audio_vae.audio_vae import AudioVAEDecoder
 from ltx_core_mlx.model.audio_vae.bwe import VocoderWithBWE
 from ltx_core_mlx.model.transformer.model import LTXModel, LTXModelConfig, compute_dtype_from_env
@@ -78,7 +78,8 @@ def unfused_loras_requested(lora_mode: str, low_ram_streaming: bool) -> bool:
     run-time adapters on the streamed block, see :func:`streamed_lora_fuse`).
 
     Args:
-        lora_mode: The pipeline's parsed ``LTX2_LORA_MODE`` (:attr:`BasePipeline.lora_mode`).
+        lora_mode: The resolved mode, ``"fused"`` or ``"unfused"``
+            (:func:`~ltx_core_mlx.loader.lora_adapters.resolve_lora_mode`), not the raw setting.
         low_ram_streaming: Whether the pipeline streams the DiT blocks.
 
     Returns:
@@ -92,7 +93,8 @@ def streamed_lora_fuse(lora_mode: str) -> bool:
 
     ``fused`` fuses each block's delta at bind (dequantize, add, re-quantize); ``unfused`` feeds the
     factors to run-time adapters on the streamed block, so the quantized weights stay as stored.
-    The distilled LoRA is always fused (rank 384 / 450 on every block linear).
+    The distilled LoRA is always fused (rank 384 / 450 on every block linear). ``lora_mode`` is the
+    resolved mode, as for :func:`unfused_loras_requested`.
     """
     return lora_mode != "unfused"
 
@@ -205,7 +207,8 @@ class BasePipeline:
         self.verbose = verbose
         self._loaded = False
         # LTX2_LORA_MODE is parsed here so a bad value fails before any work: it is only consulted
-        # when a LoRA is attached, which for --dfr is after stage 1.
+        # when a LoRA is attached, which for --dfr is after stage 1. Unset gives "auto": each call site
+        # then resolves it from the bit width of the layers its LoRAs target (resolve_lora_mode).
         self.lora_mode = lora_mode_from_env()
         # LTX2_SOL_TAU: block-sparse video self-attention in the distilled stage 2 (None = dense, the default).
         # Parsed here so a malformed value fails before any model load.
@@ -647,14 +650,18 @@ class BasePipeline:
         The single entry point for DiT construction across every pipeline's
         ``load()``. Routes through :func:`utils._orchestration.load_transformer`
         when no LoRAs are pending, or fuses LoRA deltas into the weight dict
-        before quantization when ``self._pending_loras`` is set by the CLI
-        (with ``LTX2_LORA_MODE=unfused``: loads the model as is and attaches
-        the LoRAs as run-time adapters, see :func:`ltx_core_mlx.loader.attach_loras`).
+        before quantization when ``self._pending_loras`` is set by the CLI.
+        When a LoRA targets a layer below 8 bits, or with
+        ``LTX2_LORA_MODE=unfused``, it loads the model as is and attaches the
+        LoRAs as run-time adapters instead (see
+        :func:`ltx_core_mlx.loader.resolve_lora_mode` and
+        :func:`ltx_core_mlx.loader.attach_loras`).
 
         In ``low_ram_streaming`` mode, LoRAs are attached as
         :class:`BlockLoraSource` objects on the :class:`StreamingLTXModel`
-        wrapper — fusion happens per-block at each bind rather than
-        materialising the full weight dict. This mirrors
+        wrapper — each bind fuses the block's deltas, or loads them as adapter
+        factors when unfused, rather than materialising the full weight dict.
+        This mirrors
         :meth:`ICLoraPipeline._fuse_loras`'s streaming branch.
         """
         pending_loras = getattr(self, "_pending_loras", None)
@@ -664,7 +671,6 @@ class BasePipeline:
 
                 return apply_compute_dtype_from_env(_impl(transformer_path, low_ram_streaming=self.low_ram_streaming))
 
-            unfused = unfused_loras_requested(self.lora_mode, self.low_ram_streaming)
             if self.low_ram_streaming:
                 from ltx_core_mlx.loader.block_streaming import BlockLoraSource
                 from ltx_core_mlx.loader.sd_ops import (
@@ -676,21 +682,32 @@ class BasePipeline:
 
                 model = _load_impl(transformer_path, low_ram_streaming=True)
                 sources: list = list(object.__getattribute__(model, "_lora_sources"))
-                for lora_path, strength in pending_loras:
-                    resolved = resolve_lora_path(lora_path)
+                resolved_loras = [(resolve_lora_path(path), strength) for path, strength in pending_loras]
+                lora_mode = resolve_lora_mode(self.lora_mode, [path for path, _ in resolved_loras], model)
+                for lora_path, strength in resolved_loras:
                     sources.append(
                         BlockLoraSource(
-                            resolved,
+                            lora_path,
                             block_prefix=LTXV_LORA_BLOCK_PREFIX,
                             strength=strength,
                             sd_ops=LTXV_LORA_COMFY_RENAMING_MAP,
-                            fuse=streamed_lora_fuse(self.lora_mode),
+                            fuse=streamed_lora_fuse(lora_mode),
                         )
                     )
                 object.__setattr__(model, "_lora_sources", sources)
                 return apply_compute_dtype_from_env(model)
 
-            if unfused:
+            transformer_weights: dict[str, mx.array] | None = None
+            if self.lora_mode == LORA_MODE_AUTO:
+                from ltx_pipelines_mlx.utils._orchestration import resolve_lora_path
+
+                pending_loras = [(resolve_lora_path(path), strength) for path, strength in pending_loras]
+                # Memory-mapped and lazy: the mode is read from shapes, before any weight is loaded.
+                transformer_weights = load_split_safetensors(transformer_path, prefix="transformer.")
+            lora_mode = resolve_lora_mode(self.lora_mode, [path for path, _ in pending_loras], transformer_weights)
+
+            if unfused_loras_requested(lora_mode, self.low_ram_streaming):
+                del transformer_weights
                 from ltx_pipelines_mlx.utils._orchestration import attach_pending_loras
                 from ltx_pipelines_mlx.utils._orchestration import load_transformer as _load_impl
 
@@ -699,7 +716,8 @@ class BasePipeline:
                 attach_pending_loras(dit, pending_loras)
                 return apply_compute_dtype_from_env(dit)
 
-            transformer_weights = load_split_safetensors(transformer_path, prefix="transformer.")
+            if transformer_weights is None:
+                transformer_weights = load_split_safetensors(transformer_path, prefix="transformer.")
             transformer_weights = self._fuse_pending_loras(transformer_weights, pending_loras)
             config = LTXModelConfig.from_checkpoint_dir(transformer_path.parent)
             validate_config_matches_weights(transformer_path, config)

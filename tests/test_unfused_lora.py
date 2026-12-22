@@ -90,6 +90,7 @@ def _quantized_layer(out_f: int = 256, in_f: int = 512, seed: int = 0) -> nn.Mod
 # ---- the adapter itself --------------------------------------------------------------------------
 
 
+@pytest.mark.fp32_matmul
 def test_adapter_equals_the_dense_weight_plus_the_lora():
     mx.random.seed(0)
     holder = nn.Module()
@@ -143,6 +144,7 @@ def test_unfused_keeps_a_small_lora_that_fusion_loses_to_requantization():
     assert unfused_err < 1e-3  # the LoRA as shipped (2.5e-6 here)
 
 
+@pytest.mark.fp32_matmul
 def test_several_loras_on_one_layer_stack_and_detach_in_reverse():
     mx.random.seed(0)
     holder = nn.Module()
@@ -276,6 +278,7 @@ def _dequantized(model: nn.Module, deltas: dict[str, mx.array]) -> nn.Module:
     return model
 
 
+@pytest.mark.fp32_matmul
 def test_unfused_dit_output_is_closer_to_the_dense_reference_than_fused():
     """Whole-model version of the re-quantization test, with a small LoRA on every adapted layer."""
     lora = _lora_for(_model(), _ADAPTED, rank=4, seed=11)
@@ -445,11 +448,11 @@ def _ic_pipe(tmp_path, model, lora_paths, *, dev_mode=False, distilled=None, lor
 
 
 def test_ic_lora_default_mode_is_the_fusion_unchanged(tmp_path):
-    """Env unset: _fuse_loras gives exactly what fusing with apply_loras gives (the pre-change code path)."""
+    """Env unset on a q8 model: _fuse_loras gives exactly what fusing with apply_loras gives."""
     from ltx_core_mlx.loader import LTXV_LORA_COMFY_RENAMING_MAP, SafetensorsStateDictLoader
 
     lora_path = _save_lora(_model(), tmp_path)
-    pipe = _ic_pipe(tmp_path, _model(), [(lora_path, 0.8)])
+    pipe = _ic_pipe(tmp_path, _model(), [(lora_path, 0.8)], lora_mode=lora_mode_from_env())
     pipe._fuse_loras()
 
     reference = _model()
@@ -533,7 +536,7 @@ def test_pending_loras_unfused_attach_after_a_plain_load(tmp_path, monkeypatch):
     assert _resolve(model, _ADAPTED[0]).lora_a.dtype == mx.float16  # cast with the module, after the attach
 
 
-@pytest.mark.parametrize(("value", "expected"), [("", "fused"), ("fused", "fused"), ("UNFUSED", "unfused")])
+@pytest.mark.parametrize(("value", "expected"), [("", "auto"), ("fused", "fused"), ("UNFUSED", "unfused")])
 def test_env_parsing(monkeypatch, value, expected):
     monkeypatch.setenv("LTX2_LORA_MODE", value)
     assert lora_mode_from_env() == expected

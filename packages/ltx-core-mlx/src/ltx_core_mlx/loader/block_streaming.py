@@ -20,10 +20,11 @@ Architecture
 - A pipeline uses a single shared block module and a :class:`BlockStreamer`,
   passing ``block_provider`` to :meth:`LTXModel.__call__` so the iteration
   loop fetches the bound block per index.
-- LoRAs come in as :class:`BlockLoraSource` s. By default each bound block gets its LoRA
+- LoRAs come in as :class:`BlockLoraSource` s. With ``fuse=True`` each bound block gets its LoRA
   delta fused in (dequantize -> ``W + B @ A`` -> re-quantize). A source built with
-  ``fuse=False`` (``LTX2_LORA_MODE=unfused``) instead hands its ``A`` / ``B`` factors to
-  run-time adapters on the shared block (:mod:`ltx_core_mlx.loader.lora_adapters`): the
+  ``fuse=False`` (what the pipelines pick for task LoRAs on layers below 8 bits) instead
+  hands its ``A`` / ``B`` factors to run-time adapters on the shared block
+  (:mod:`ltx_core_mlx.loader.lora_adapters`): the
   quantized weights stay as stored, so a small LoRA is not lost to re-quantization.
 
 Memory profile (LTX-2.3 22B bf16)
@@ -35,6 +36,7 @@ hundred MB) + mmap metadata (~50 MB) ≈ ~1 GB.
 
 from __future__ import annotations
 
+import logging
 import weakref
 from collections.abc import Iterable
 from pathlib import Path
@@ -47,6 +49,8 @@ if TYPE_CHECKING:
     from ltx_core_mlx.model.transformer.sparse_attention import SparseAttentionState
 
 __all__ = ["BlockLoraSource", "BlockStreamer", "StreamingLTXModel"]
+
+logger = logging.getLogger(__name__)
 
 
 class BlockLoraSource:
@@ -72,7 +76,8 @@ class BlockLoraSource:
             ``LTXV_LORA_COMFY_RENAMING_MAP``).
         fuse: ``True`` (default) fuses each block's delta into its weights at
             bind; ``False`` applies it through run-time adapters instead
-            (``LTX2_LORA_MODE=unfused``, see :class:`StreamingLTXModel`).
+            (see :class:`StreamingLTXModel`). The pipelines decide with
+            :func:`~ltx_core_mlx.loader.lora_adapters.resolve_lora_mode`.
     """
 
     def __init__(
@@ -236,6 +241,17 @@ class BlockStreamer:
                 f"in {weight_paths!r}. Check the prefix or the safetensors content."
             )
 
+        # Shapes of every block's quantized layers, taken now: bind() evicts blocks from the dict.
+        from ltx_core_mlx.loader.lora_adapters import quantized_layer_cols
+
+        self._quantized_cols = quantized_layer_cols(
+            {
+                f"transformer_blocks.{idx}.{param_name}": self._weights[full_key]
+                for idx, keys in self._block_key_map.items()
+                for full_key, param_name in keys
+            }
+        )
+
     @property
     def block_count(self) -> int:
         """Number of distinct block indices discovered in the safetensors."""
@@ -250,6 +266,10 @@ class BlockStreamer:
         if idx not in self._block_key_map:
             raise KeyError(f"block {idx} not in streamer (have {sorted(self._block_key_map)})")
         return [param_name for _full, param_name in self._block_key_map[idx]]
+
+    def quantized_layer_cols(self) -> dict[str, tuple[int, int]]:
+        """``{"transformer_blocks.{i}.{layer}": (packed weight columns, scales columns)}`` over all blocks."""
+        return dict(self._quantized_cols)
 
     def resident_weights(self, prefix: str) -> dict[str, mx.array]:
         """The weights under ``prefix`` that are not block weights, with ``prefix`` stripped.
@@ -323,7 +343,114 @@ class BlockStreamer:
                 for name, w in weights
             ]
 
+        self._reconcile_quant_layers(block, weights)
         block.load_weights(weights, strict=True)
+
+    @staticmethod
+    def _reconcile_quant_layers(
+        block: nn.Module,
+        weights: list[tuple[str, mx.array]],
+    ) -> None:
+        """Match the shared block's linear layers to the layout of the block about to be bound.
+
+        One shared block module serves every block index, and its layout comes from whichever
+        block configured it first. In a mixed-precision checkpoint the same layer can be stored
+        at another bit width, group size or mode in another block, or as a float weight in one
+        block and quantized in the next. ``load_weights(strict=True)`` would then fail on
+        missing or unexpected ``scales`` / ``biases`` or on a shape mismatch, so before each
+        bind this method converts every layer whose incoming tensors differ in layout:
+        ``nn.Linear`` <-> ``nn.QuantizedLinear``, or a ``QuantizedLinear`` to new
+        ``(bits, group_size, mode)``.
+
+        Layers are converted in place (class and attributes), not replaced: a run-time LoRA
+        adapter on the layer (:func:`~ltx_core_mlx.loader.lora_adapters.attach_loras`) keeps
+        its factors and stays the object its :class:`AttachedLoras` handle refers to. The
+        packed shapes, the scales dtype and the presence of ``biases`` determine the layout,
+        so the compiled shared block sees a different input signature after any conversion
+        and retraces instead of replaying a graph built for the old layout.
+
+        A layer whose incoming tensors match its current layout is skipped without deriving
+        anything, so a uniform checkpoint, and consecutive blocks that share a layout, pay
+        only a shape comparison per layer. The incoming arrays of a converted layer are
+        installed directly; the following ``load_weights`` call still checks every key and shape.
+
+        Args:
+            block: Shared block module, modified in place.
+            weights: ``(param_name, array)`` pairs about to be loaded into ``block``.
+
+        Raises:
+            ValueError: If a layer's incoming quantized tensors are not a valid MLX
+                quantization of its ``in_features``.
+        """
+        from ltx_core_mlx.loader.lora_adapters import LoRAAdapter, _adapter_class, _in_out_features
+        from ltx_core_mlx.utils.weights import derive_quant_params, infer_quant_mode
+
+        wdict = dict(weights)
+        for path, module in block.named_modules():
+            if not isinstance(module, (nn.Linear, nn.QuantizedLinear)):
+                continue
+            new_w = wdict.get(f"{path}.weight")
+            if new_w is None:
+                continue
+            new_s = wdict.get(f"{path}.scales")
+            new_b = wdict.get(f"{path}.biases")
+            if BlockStreamer._same_layout(module, new_w, new_s, new_b):
+                continue
+
+            in_features = _in_out_features(module)[0]
+            adapted = isinstance(module, LoRAAdapter)
+            if new_s is None:
+                module.__class__ = _adapter_class(nn.Linear) if adapted else nn.Linear
+                for name in ("scales", "biases"):
+                    module.pop(name, None)
+                for name in ("bits", "group_size", "mode", "biases"):
+                    module.__dict__.pop(name, None)
+                module.weight = new_w
+                continue
+
+            bits, group_size = derive_quant_params(in_features, int(new_w.shape[-1]), int(new_s.shape[-1]))
+            mode = infer_quant_mode(bits, group_size, has_biases=new_b is not None, scales_dtype=new_s.dtype)
+            module.__class__ = _adapter_class(nn.QuantizedLinear) if adapted else nn.QuantizedLinear
+            module.bits = bits
+            module.group_size = group_size
+            module.mode = mode
+            module.weight = new_w
+            module.scales = new_s
+            # Attribute assignment, not ``module["biases"]``: an MXFP/NVFP layer holds ``biases = None`` as a
+            # plain attribute, which a dict-only write would leave in place, so ``layer.biases`` would read
+            # None on an affine layer. ``module.biases = None`` likewise drops the dict entry.
+            module.biases = new_b
+
+    @staticmethod
+    def _same_layout(
+        module: nn.Module,
+        weight: mx.array,
+        scales: mx.array | None,
+        biases: mx.array | None,
+    ) -> bool:
+        """Whether ``module`` already has the layout of the incoming ``weight`` / ``scales`` / ``biases``.
+
+        Args:
+            module: A ``nn.Linear`` or ``nn.QuantizedLinear`` of the shared block.
+            weight: Incoming ``<layer>.weight`` (packed when ``scales`` is given).
+            scales: Incoming ``<layer>.scales``, or ``None`` for a float layer.
+            biases: Incoming ``<layer>.biases`` (affine zero points), or ``None``.
+
+        Returns:
+            ``True`` when the class, the weight shape, the scales shape and kind (``uint8``
+            microscaling vs float affine) and the presence of ``biases`` all match.
+        """
+        if scales is None:
+            return not isinstance(module, nn.QuantizedLinear) and module["weight"].shape == weight.shape
+        if not isinstance(module, nn.QuantizedLinear) or "scales" not in module:
+            return False
+        current = module["scales"]
+        return (
+            module["weight"].shape == weight.shape
+            and current.shape == scales.shape
+            and (current.dtype == mx.uint8) == (scales.dtype == mx.uint8)
+            and ("biases" in module) == (biases is not None)
+        )
 
     @staticmethod
     def _fuse_lora_into_block(
@@ -380,7 +507,7 @@ class BlockStreamer:
         for path in paths:
             found = _resolve(block, path)
             if found is None:
-                raise KeyError(f"LoRA layer '{path}' is not in the streamed block")
+                continue  # no such layer: ignored, as when fusing or attaching to a resident model
             layer = found[2]
             if "lora_a" not in layer:
                 raise RuntimeError(f"streamed block layer '{path}' has no LoRA adapter; sync the adapters first")
@@ -496,6 +623,19 @@ class StreamingLTXModel(nn.Module):
         object.__setattr__(self, "_compiled_block", mx.compile(shared, inputs=shared))
         object.__setattr__(self, "_cast_dtype", dtype)
 
+    def quantized_layer_cols(self) -> dict[str, tuple[int, int]]:
+        """Stored shapes of every quantized layer: all the streamed blocks, not only the bound one, and the rest.
+
+        See :func:`~ltx_core_mlx.loader.lora_adapters.quantized_layer_cols`.
+        """
+        from mlx.utils import tree_flatten
+
+        from ltx_core_mlx.loader.lora_adapters import quantized_layer_cols
+
+        inner = super().__getattr__("inner")
+        resident = {k: v for k, v in tree_flatten(inner.parameters()) if not k.startswith("transformer_blocks.")}
+        return quantized_layer_cols(resident) | object.__getattribute__(self, "_streamer").quantized_layer_cols()
+
     def set_sparse_attention(self, state: SparseAttentionState | None) -> None:
         """Streamed ``LTXModel.set_sparse_attention``: the state follows the block bound into the shared block.
 
@@ -532,7 +672,8 @@ class StreamingLTXModel(nn.Module):
             for path in sorted({p for src in sources for p in src.ranks()}):
                 found = _resolve(shared, path)
                 if found is None:
-                    continue  # attach_loras skips it too; bind would then raise on this layer
+                    logger.info("LoRA layer '%s' is not in the streamed block (ignored, as when fusing)", path)
+                    continue
                 rank = sum(src.ranks().get(path, 0) for src in sources)
                 in_features, out_features = _in_out_features(found[2])
                 dtype = next(src.factor_dtype() for src in sources if path in src.ranks())

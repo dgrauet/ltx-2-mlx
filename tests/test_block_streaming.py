@@ -302,6 +302,7 @@ class TestSwapCheckpoint:
         assert mx.allclose(expected_a, streamed_a, atol=1e-5, rtol=1e-5).item()
 
     @pytest.mark.parametrize("fuse", [True, False])
+    @pytest.mark.fp32_matmul
     def test_resident_lora_is_reapplied_on_the_new_weights(self, tmp_path, fuse):
         from ltx_core_mlx.loader.block_streaming import BlockLoraSource
 

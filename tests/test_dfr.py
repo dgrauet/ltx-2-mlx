@@ -216,6 +216,7 @@ def test_refuses_an_unresolvable_detailing_lora_before_any_load(tmp_path, monkey
 
 def test_attach_detailing_lora_fuses_in_place_when_not_streaming(tmp_path, monkeypatch):
     _write_25_pack(tmp_path)
+    monkeypatch.setenv("LTX2_LORA_MODE", "fused")  # the stub DiT has no layers to pick a default from
     pipe = DFRPipeline(str(tmp_path), low_memory=False, detailing_lora=str(tmp_path / "detail.safetensors"))
 
     class _Dit:
@@ -277,6 +278,7 @@ def test_gated_detailing_lora_explains_the_licence_before_any_load(tmp_path, mon
 
 def test_attach_detailing_lora_streaming_appends_a_block_source(tmp_path, monkeypatch):
     _write_25_pack(tmp_path)
+    monkeypatch.setenv("LTX2_LORA_MODE", "fused")  # the stub DiT has no layers to pick a default from
     pipe = DFRPipeline(
         str(tmp_path),
         low_memory=False,

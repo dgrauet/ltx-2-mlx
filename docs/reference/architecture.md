@@ -37,7 +37,7 @@ packages/
 │       │   ├── block_streaming.py         # BlockStreamer, StreamingLTXModel (--low-ram)
 │       │   ├── helpers.py                 # Checkpoint metadata (version parser)
 │       │   ├── fuse_loras.py              # LoRA weight fusion
-│       │   ├── lora_adapters.py           # Unfused LoRAs: run-time adapters (LTX2_LORA_MODE=unfused)
+│       │   ├── lora_adapters.py           # Unfused LoRAs: run-time adapters, and the fused / unfused rule
 │       │   ├── primitives.py              # Loading primitives
 │       │   ├── sd_ops.py                  # Safetensors loading operations
 │       │   └── sft_loader.py              # Split safetensors loader
@@ -224,10 +224,11 @@ LTX-2.5 packs (same variant semantics; carry the Gemma-4 text tower, conv VAE pa
 
 ### Quantization
 
-- Only `nn.Linear` inside `transformer_blocks` → int8 (group_size=64)
+- The standard int8 pack quantizes only `nn.Linear` layers inside `transformer_blocks` with `group_size=64`.
 - Non-quantizable (must stay bf16): `adaln_single`, `proj_out`, `patchify_proj`, connectors, VAE, vocoder
 - MLX can only quantize Linear and Embedding — never Conv layers
-- Loaders derive `(bits, group_size)` from tensor shapes → any group_size (32/64/128) + bit width (int4/int8) loads & fuses. Single home: `utils/weights.py::derive_quant_params` (exact-consistency validated); shared by load-time quant + LoRA fusion.
+- A checkpoint can mix floating-point layers with affine quantization (2, 3, 4, 5, 6 or 8 bits, group sizes 32/64/128), MXFP4, MXFP8 and NVFP4.
+- Loaders and LoRA fusion derive `(bits, group_size, mode)` per quantized layer. In `utils/weights.py`, `derive_quant_params` checks the packed weight and scale shapes against the input width. `infer_quant_mode` uses those parameters, the scale dtype and the presence of `biases` to identify the format.
 
 ### Split Safetensors
 

@@ -106,10 +106,12 @@ def _as_guide(image: ImageConditioningInput) -> ImageConditioningInput:
         ValueError: on a replace binding off frame 0 (upstream would honour it on its own frame grid;
             here it would silently become a guide).
     """
-    if image.replaces and image.frame_idx != 0:
+    # A ``last`` anchor carries the placeholder index 0 until the length is known: it is not frame 0.
+    if image.replaces and (image.from_end or image.frame_idx != 0):
+        frame = "last" if image.from_end else image.frame_idx
         raise ValueError(
             f"--image {image.path}: extend --distilled takes every anchor as a guide; "
-            f"a replace binding is not supported (got frame {image.frame_idx}), use guide"
+            f"a replace binding is not supported (got frame {frame}), use guide"
         )
     if image.from_end:
         return ImageConditioningInput.last(image.path, image.strength, image.crf)
@@ -201,8 +203,9 @@ class ExtendDistilledPipeline(DistilledPipeline):
             stage2_steps: Stage 2 steps (default: the full stage-2 table, 3).
             images: Optional image anchors for the new frames, as ``generate --distilled --image``
                 takes them (upstream passes images to each chunk). ``frame_idx`` counts the new
-                frames only: ``0`` is the first appended frame, ``-1`` (``last``) the last one. They
-                are placed after the 25 carried frames, so every anchor is a guide
+                frames only: ``0`` is the first appended frame, ``ImageConditioningInput.last``
+                anchors the last one, and an index outside the new frames is refused. They are
+                placed after the 25 carried frames, so every anchor is a guide
                 (``VideoConditionByKeyframeIndex``), re-encoded at full resolution for stage 2,
                 and its tokens are dropped before decoding.
 

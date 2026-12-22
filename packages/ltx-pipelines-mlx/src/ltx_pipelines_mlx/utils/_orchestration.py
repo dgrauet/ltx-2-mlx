@@ -95,7 +95,7 @@ def attach_pending_loras(
     dit: LTXModel,
     lora_paths: list[tuple[str, float]],
 ) -> AttachedLoras:
-    """Attach LoRAs to a loaded transformer as run-time adapters (``LTX2_LORA_MODE=unfused``).
+    """Attach LoRAs to a loaded transformer as run-time adapters (unfused mode).
 
     The unfused counterpart of :func:`fuse_pending_loras`: same files, same key renaming, but the
     weights are left as loaded and every targeted layer adds ``(x @ A^T) @ B^T`` at run time.

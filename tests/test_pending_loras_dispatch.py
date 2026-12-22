@@ -28,7 +28,7 @@ def pipeline_stub():
     class _Stub:
         verbose = False
         low_ram_streaming = False
-        lora_mode = "fused"  # parsed from LTX2_LORA_MODE by BasePipeline.__init__
+        lora_mode = "fused"  # LTX2_LORA_MODE=fused; the unset default is in test_lora_mode_default.py
 
         def _fuse_pending_loras(self, weights, pending):
             # Spy: record the call, return a tagged dict so we can assert
@@ -114,7 +114,7 @@ def test_pending_loras_with_streaming_attaches_lora_sources(pipeline_stub):
         block_prefix=LTXV_LORA_BLOCK_PREFIX,
         strength=1.0,
         sd_ops=LTXV_LORA_COMFY_RENAMING_MAP,
-        fuse=True,  # LTX2_LORA_MODE unset: fused at bind (#192: unfused streams fuse=False)
+        fuse=True,  # the stub's mode is fused: fused at bind (#192: unfused streams fuse=False)
     )
     assert result is mock_model
     attached = object.__getattribute__(mock_model, "_lora_sources")
