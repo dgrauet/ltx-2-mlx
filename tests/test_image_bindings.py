@@ -222,6 +222,12 @@ def test_extend_refuses_a_replace_off_frame_zero() -> None:
     assert _as_guide(_parse("a.png", "last", "1.0")).from_end
 
 
+def test_extend_refuses_a_replace_on_the_last_frame() -> None:
+    """``last`` holds the placeholder index 0 until the length is known; it is not frame 0."""
+    with pytest.raises(ValueError, match=r"a replace binding is not supported \(got frame last\)"):
+        _as_guide(_parse("a.png", "last", "1.0", "replace"))
+
+
 def test_dfr_guard_waits_for_the_length_before_judging_a_last_replace() -> None:
     """A ``last`` replace is frame 0 only on a one-frame clip; with the length still to be predicted it waits."""
     last_replace = [_parse("a.png", "last", "1.0", "replace")]
