@@ -456,7 +456,7 @@ def test_without_images_stage1_gets_none(stubbed):
     assert record["stage1"]["images"] is None
 
 
-@pytest.mark.parametrize("frame", [24, -25])
+@pytest.mark.parametrize("frame", [24, -1, -25])
 def test_image_anchor_outside_the_new_frames_fails_before_any_encode(stubbed, frame):
     from ltx_pipelines_mlx.utils.args import ImageConditioningInput
 
