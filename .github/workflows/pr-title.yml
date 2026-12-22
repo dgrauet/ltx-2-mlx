@@ -1,0 +1,36 @@
+name: PR title
+
+on:
+  pull_request:
+    branches: [main]
+    # `edited` matters: without it a title fixed after a red run never re-runs, leaving
+    # the check stuck red until an unrelated commit is pushed. Kept out of ci.yml so an
+    # edit doesn't re-run the test suite.
+    types: [opened, synchronize, reopened, edited]
+
+jobs:
+  # Lints the pull request TITLE, not the individual commits.
+  #
+  # Squash is the only merge method, and `squash_merge_commit_title` is
+  # PR_TITLE, so the PR title is the subject that lands on main and the one
+  # release-please reads to pick a version bump. The commits inside a PR are
+  # discarded by the squash, so requiring conventional-commit subjects on them
+  # asked contributors to reword messages that never reach the history the rule
+  # exists to protect -- see the #83 thread.
+  commitlint:
+    # Edits to merged or closed PRs (e.g. a release-please commit override) need no check.
+    if: github.event.pull_request.state == 'open'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: "22"
+      - name: Install commitlint
+        run: npm install --no-save @commitlint/cli @commitlint/config-conventional
+      - name: Lint the pull request title
+        # Via env, never interpolated into the script: a PR title is
+        # attacker-controlled text and would otherwise be a command injection.
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: printf '%s\n' "$PR_TITLE" | npx commitlint
