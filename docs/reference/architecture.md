@@ -37,7 +37,7 @@ packages/
 │       │   ├── block_streaming.py         # BlockStreamer, StreamingLTXModel (--low-ram)
 │       │   ├── helpers.py                 # Checkpoint metadata (version parser)
 │       │   ├── fuse_loras.py              # LoRA weight fusion
-│       │   ├── lora_adapters.py           # Unfused LoRAs: run-time adapters (LTX2_LORA_MODE=unfused)
+│       │   ├── lora_adapters.py           # Unfused LoRAs: run-time adapters, and the fused / unfused rule
 │       │   ├── primitives.py              # Loading primitives
 │       │   ├── sd_ops.py                  # Safetensors loading operations
 │       │   └── sft_loader.py              # Split safetensors loader

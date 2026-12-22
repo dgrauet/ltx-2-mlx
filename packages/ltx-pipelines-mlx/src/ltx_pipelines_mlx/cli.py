@@ -368,7 +368,7 @@ def _add_generation_args(
             "Targets 16 GB Macs (q8) and 32 GB Macs (bf16). Supported "
             "on every generate mode (incl. --distilled and --dfr), a2v, ic-lora, "
             "hdr-ic-lora, lipdub, retake, and extend. Compatible with generate's --lora flag "
-            "via per-block BlockLoraSource bind-time fusion. Two-stage at "
+            "via per-block BlockLoraSource (fused at bind, or unfused on packs below 8 bits). Two-stage at "
             "LoRA strength 1.0 swaps to the pre-fused "
             "transformer-distilled.safetensors at the stage 1->2 transition; "
             "custom strengths trigger bind-time LoRA fusion (slower but "

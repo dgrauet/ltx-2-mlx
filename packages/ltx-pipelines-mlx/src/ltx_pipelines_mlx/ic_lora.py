@@ -32,6 +32,7 @@ from ltx_core_mlx.loader import (
     StateDict,
     apply_loras,
     attach_loras,
+    resolve_lora_mode,
 )
 from ltx_core_mlx.model.transformer.model import X0Model
 from ltx_core_mlx.model.upsampler import LatentUpsampler
@@ -93,7 +94,7 @@ class ICLoraPipeline(BasePipeline):
 
         # Resolve LoRA paths (download from HuggingFace if needed)
         self._lora_paths = [(_resolve_lora_path(p), s) for p, s in (lora_paths or [])]
-        # Task LoRAs attached as run-time adapters (LTX2_LORA_MODE=unfused), detached in place.
+        # Task LoRAs attached as run-time adapters (unfused, see _fuse_loras), detached in place.
         self._lora_adapters: AttachedLoras | None = None
 
         # Read reference downscale factor from LoRA metadata.
@@ -186,11 +187,13 @@ class ICLoraPipeline(BasePipeline):
         (see :meth:`_effective_lora_paths`); LoRA deltas are additive, so
         fusing them together in one pass is order-independent.
 
-        ``LTX2_LORA_MODE=unfused`` (resident model): the task IC-LoRAs are
-        attached as run-time adapters instead, so their small deltas are not
-        lost to the re-quantization; the distilled LoRA of dev mode is still
-        fused (rank 384 on 2.3, 450 on 2.5, on every block linear: unfused it
-        would stay resident and add work to every forward).
+        When a task IC-LoRA targets a layer below 8 bits, or with
+        ``LTX2_LORA_MODE=unfused`` (:func:`ltx_core_mlx.loader.resolve_lora_mode`),
+        the task IC-LoRAs are applied as run-time adapters instead
+        (``fuse=False`` sources in ``low_ram_streaming`` mode), so their small
+        deltas are not lost to the re-quantization; the distilled LoRA of dev
+        mode is still fused (rank 384 on 2.3, 450 on 2.5, on every block
+        linear: unfused it would stay resident and add work to every forward).
         """
         lora_paths = self._effective_lora_paths()
         if not lora_paths:
@@ -198,7 +201,10 @@ class ICLoraPipeline(BasePipeline):
 
         assert self.dit is not None
 
-        if unfused_loras_requested(self.lora_mode, self.low_ram_streaming):
+        # Task LoRAs only: the distilled LoRA is fused in every mode and does not weigh in.
+        task = [path for path, _ in self._lora_paths]
+        lora_mode = resolve_lora_mode(self.lora_mode, task, self.dit) if task else "fused"
+        if unfused_loras_requested(lora_mode, self.low_ram_streaming):
             self._detach_lora_adapters()  # a second call replaces the adapters instead of stacking them
             task_paths = list(self._lora_paths)
             distilled_paths = lora_paths[len(task_paths) :]  # _effective_lora_paths appends it last
@@ -222,8 +228,8 @@ class ICLoraPipeline(BasePipeline):
                         block_prefix=LTXV_LORA_BLOCK_PREFIX,
                         strength=strength,
                         sd_ops=LTXV_LORA_COMFY_RENAMING_MAP,
-                        # Task IC-LoRAs follow LTX2_LORA_MODE; the distilled LoRA always fuses.
-                        fuse=streamed_lora_fuse(self.lora_mode) if i < n_task else True,
+                        # Task IC-LoRAs follow the resolved mode; the distilled LoRA always fuses.
+                        fuse=streamed_lora_fuse(lora_mode) if i < n_task else True,
                     )
                 )
                 logger.info(f"Attached LoRA streamer: {lora_path} (strength={strength})")
@@ -291,7 +297,7 @@ class ICLoraPipeline(BasePipeline):
         Only used in the legacy distilled (non-dev) path. In dev mode both
         LoRAs are retained across stages, so this is not called.
 
-        With unfused LoRAs (``LTX2_LORA_MODE=unfused``) the weights were never
+        With unfused LoRAs (see :meth:`_fuse_loras`) the weights were never
         changed, so the adapters are removed in place and nothing is reloaded.
         """
         if self._detach_lora_adapters():
@@ -723,7 +729,7 @@ class ICLoraPipeline(BasePipeline):
         if self.low_memory:
             self.image_conditioner.free()
             self.upsampler = None
-        # Dev mode keeps both LoRAs fused across stages (matches Comfy two-stage
+        # Dev mode keeps both LoRAs across stages (matches Comfy two-stage
         # IC-LoRA workflows, which never reload a clean model). Legacy distilled
         # mode reloads the clean transformer (separate model ledgers), unless the
         # IC-LoRA stays on for stage 2: it must be present to consume the re-appended

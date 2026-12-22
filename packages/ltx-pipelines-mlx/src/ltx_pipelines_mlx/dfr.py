@@ -55,6 +55,7 @@ from ltx_core_mlx.loader import (
     StateDict,
     apply_loras,
     attach_loras,
+    resolve_lora_mode,
 )
 from ltx_core_mlx.loader.block_streaming import BlockLoraSource
 from ltx_core_mlx.model.upsampler import LatentUpsampler
@@ -469,7 +470,7 @@ class DFRPipeline(DistilledPipeline):
         self._detailing_lora_path: str | None = None
         self._detailing_downscale: int | None = None
         self._detailing_source: BlockLoraSource | None = None
-        # LTX2_LORA_MODE=unfused: the detailing LoRA as run-time adapters, detached in place.
+        # Unfused (see _attach_detailing_lora): the detailing LoRA as run-time adapters, detached in place.
         self._detailing_adapters: AttachedLoras | None = None
         self.canvas_frames: int = 0
         self.generated_keyframe_positions: list[int] = []
@@ -499,8 +500,10 @@ class DFRPipeline(DistilledPipeline):
     def _attach_detailing_lora(self) -> None:
         """Attach the detailing LoRA at ``DETAILING_LORA_STRENGTH`` to the resident distilled DiT.
 
-        Streaming (``--low-ram``): append a :class:`BlockLoraSource` (fused at each block bind,
-        exactly like ``ICLoraPipeline._fuse_loras``). ``LTX2_LORA_MODE=unfused``: attach it as
+        Streaming (``--low-ram``): append a :class:`BlockLoraSource`, exactly like
+        ``ICLoraPipeline._fuse_loras`` (each block bind fuses it, or loads it as adapter factors when
+        unfused). Unfused, i.e. when the LoRA targets a layer below 8 bits or with
+        ``LTX2_LORA_MODE=unfused`` (:func:`~ltx_core_mlx.loader.resolve_lora_mode`): attach it as
         run-time adapters (:func:`~ltx_core_mlx.loader.attach_loras`), which the temporal rounds
         detach in place. Otherwise fuse in place and re-quantize: stage 1 is finished and the
         model is reused clean only by the temporal rounds, which reload it (see
@@ -510,7 +513,8 @@ class DFRPipeline(DistilledPipeline):
         assert self.dit is not None
         path = self._resolve_detailing_lora()
         with phase("Attaching the detailing IC-LoRA (strength 0.5)", verbose=self.verbose):
-            if unfused_loras_requested(self.lora_mode, self.low_ram_streaming):
+            lora_mode = resolve_lora_mode(self.lora_mode, [path], self.dit)
+            if unfused_loras_requested(lora_mode, self.low_ram_streaming):
                 if self._detailing_adapters is not None:  # never stack the same LoRA twice
                     self._detailing_adapters.detach()
                 lora_sd = SafetensorsStateDictLoader().load(path, sd_ops=LTXV_LORA_COMFY_RENAMING_MAP)
@@ -535,7 +539,7 @@ class DFRPipeline(DistilledPipeline):
                     block_prefix=LTXV_LORA_BLOCK_PREFIX,
                     strength=DETAILING_LORA_STRENGTH,
                     sd_ops=LTXV_LORA_COMFY_RENAMING_MAP,
-                    fuse=streamed_lora_fuse(self.lora_mode),
+                    fuse=streamed_lora_fuse(lora_mode),
                 )
                 sources.append(source)
                 object.__setattr__(self.dit, "_lora_sources", sources)
@@ -565,10 +569,10 @@ class DFRPipeline(DistilledPipeline):
     def _detach_detailing_lora(self) -> None:
         """Give the temporal rounds the distilled transformer without the detailing IC-LoRA (upstream ``self.stage``).
 
-        Streaming: drop the detailing :class:`BlockLoraSource` (user LoRAs stay). Unfused
-        (``LTX2_LORA_MODE=unfused``): detach its adapters in place, no reload (user LoRAs stay). Otherwise the
-        LoRA is fused into the weights, so free the fused DiT and reload a clean one; pending user LoRAs are
-        re-fused by :meth:`_load_transformer_with_optional_streaming`.
+        Streaming: drop the detailing :class:`BlockLoraSource` (user LoRAs stay). Unfused:
+        detach its adapters in place, no reload (user LoRAs stay). Otherwise the LoRA is fused into the
+        weights, so free the fused DiT and reload a clean one; pending user LoRAs are applied again
+        by :meth:`_load_transformer_with_optional_streaming`.
         """
         if self._detailing_adapters is not None:
             self._detailing_adapters.detach()

@@ -17,8 +17,9 @@ an in-place fusion still finds and re-quantizes ``to_q.weight``, ``load_weights`
 key, and ``LTXModel.set_compute_dtype`` casts the factors along with the other float parameters of
 the attention / feed-forward module that holds them.
 
-``LTX2_LORA_MODE=unfused`` makes the pipelines use this instead of the in-place fusion (see
-:func:`lora_mode_from_env`); unset or ``fused`` keeps the fusion.
+The pipelines choose between this and the in-place fusion with :func:`resolve_lora_mode`:
+``LTX2_LORA_MODE=unfused`` or ``fused`` decides, and when it is unset the task LoRAs are attached
+unfused as soon as one of the layers they target is stored below 8 bits (#257), else fused.
 """
 
 from __future__ import annotations
@@ -26,18 +27,24 @@ from __future__ import annotations
 import logging
 import os
 import weakref
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any, NamedTuple
 
 import mlx.core as mx
 import mlx.nn as nn
 
 from ltx_core_mlx.loader.primitives import LoraStateDictWithStrength
+from ltx_core_mlx.loader.sd_ops import LTXV_LORA_COMFY_RENAMING_MAP
+from ltx_core_mlx.loader.sft_loader import SafetensorsStateDictLoader
+from ltx_core_mlx.utils.weights import derive_quant_params
 
 logger = logging.getLogger(__name__)
 
 LORA_MODE_ENV = "LTX2_LORA_MODE"
-_LORA_MODES = {"": "fused", "fused": "fused", "unfused": "unfused"}
+LORA_MODE_AUTO = "auto"  # the variable is unset: resolve_lora_mode decides from the loaded layers
+_LORA_MODES = {"": LORA_MODE_AUTO, "fused": "fused", "unfused": "unfused"}
+# Below this width, re-quantizing a fused weight rounds most of a small LoRA's update away (#257).
+_MIN_FUSED_BITS = 8
 _LORA_KEYS = ("lora_a", "lora_b")
 _A_SUFFIX = ".lora_A.weight"
 _B_SUFFIX = ".lora_B.weight"
@@ -47,8 +54,9 @@ def lora_mode_from_env() -> str:
     """Parse ``LTX2_LORA_MODE``.
 
     Returns:
-        ``"fused"`` (unset or ``fused``: LoRAs are fused into the weights, the default) or
-        ``"unfused"`` (LoRAs are attached as run-time adapters, see :func:`attach_loras`).
+        ``"fused"`` (LoRAs are fused into the weights), ``"unfused"`` (LoRAs are attached as
+        run-time adapters, see :func:`attach_loras`) or ``"auto"`` (unset: the bit width of the
+        layers the LoRAs target decides, see :func:`resolve_lora_mode`).
 
     Raises:
         ValueError: On any other value.
@@ -57,6 +65,90 @@ def lora_mode_from_env() -> str:
     if value not in _LORA_MODES:
         raise ValueError(f"{LORA_MODE_ENV}={value!r}: expected fused or unfused")
     return _LORA_MODES[value]
+
+
+def quantized_layer_cols(weights: Mapping[str, mx.array]) -> dict[str, tuple[int, int]]:
+    """``{layer path: (packed weight columns, scales columns)}`` of the quantized layers in ``weights``.
+
+    Only shapes are read, so the arrays of a memory-mapped checkpoint are not loaded.
+    """
+    cols: dict[str, tuple[int, int]] = {}
+    for key, scales in weights.items():
+        if not key.endswith(".scales"):
+            continue
+        layer = key[: -len(".scales")]
+        weight = weights.get(f"{layer}.weight")
+        if weight is not None:
+            cols[layer] = (int(weight.shape[-1]), int(scales.shape[-1]))
+    return cols
+
+
+def _model_quantized_cols(model: nn.Module | Mapping[str, mx.array]) -> dict[str, tuple[int, int]]:
+    from mlx.utils import tree_flatten
+
+    from ltx_core_mlx.loader.block_streaming import StreamingLTXModel
+
+    if isinstance(model, StreamingLTXModel):
+        return model.quantized_layer_cols()
+    if isinstance(model, nn.Module):  # tested before the mapping case: an nn.Module is a dict
+        return quantized_layer_cols(dict(tree_flatten(model.parameters())))
+    return quantized_layer_cols(model)
+
+
+def resolve_lora_mode(
+    lora_mode: str,
+    lora_paths: Sequence[str],
+    model: nn.Module | Mapping[str, mx.array] | None,
+) -> str:
+    """Decide whether task LoRAs are fused or attached as run-time adapters. Single home of the rule.
+
+    An explicit ``LTX2_LORA_MODE`` wins. Otherwise the LoRAs are applied unfused when at least one layer
+    they target is quantized below 8 bits, and fused in every other case (8-bit and float layers). The
+    width of each targeted layer comes from its stored shapes and the LoRA's ``in_features``, so a
+    mixed-precision checkpoint is judged layer by layer. Only shapes are read, never the weights.
+
+    Pass task LoRAs only: the distilled LoRA is always fused and must not weigh in.
+
+    Args:
+        lora_mode: The parsed ``LTX2_LORA_MODE`` (:func:`lora_mode_from_env`).
+        lora_paths: Local paths of the task LoRAs.
+        model: The loaded transformer (resident or streamed), or its checkpoint weights keyed like the
+            model's parameters. Not used, and may be ``None``, when ``lora_mode`` is explicit.
+
+    Returns:
+        ``"fused"`` or ``"unfused"``.
+
+    Raises:
+        ValueError: ``lora_mode`` is ``"auto"`` without a ``model``, or a LoRA does not fit a layer it targets.
+    """
+    if lora_mode != LORA_MODE_AUTO:
+        logger.info("LoRA mode: %s (%s is set)", lora_mode, LORA_MODE_ENV)
+        return lora_mode
+    if model is None:
+        raise ValueError("resolving the default LoRA mode needs the model or its weights")
+
+    cols = _model_quantized_cols(model)
+    bits: dict[str, int] = {}
+    for path in lora_paths:
+        sd = SafetensorsStateDictLoader().load(path, sd_ops=LTXV_LORA_COMFY_RENAMING_MAP).sd
+        for key, lora_a in sd.items():
+            layer = key.removesuffix(_A_SUFFIX)
+            if layer != key and f"{layer}{_B_SUFFIX}" in sd and layer in cols:
+                bits[layer] = derive_quant_params(int(lora_a.shape[1]), *cols[layer])[0]
+
+    low = [b for b in bits.values() if b < _MIN_FUSED_BITS]
+    if low:
+        logger.info(
+            "LoRA mode: unfused (%d of %d quantized target layers are below %d bits, lowest %d; %s=fused overrides)",
+            len(low),
+            len(bits),
+            _MIN_FUSED_BITS,
+            min(low),
+            LORA_MODE_ENV,
+        )
+        return "unfused"
+    logger.info("LoRA mode: fused (no target layer below %d bits)", _MIN_FUSED_BITS)
+    return "fused"
 
 
 class LoRAAdapter(nn.Module):
@@ -248,7 +340,7 @@ def attach_loras(
             handle.skipped.append(prefix)
             continue
         parent, key, layer = found
-        if not isinstance(layer, (nn.Linear, nn.QuantizedLinear)):
+        if not isinstance(layer, nn.Linear | nn.QuantizedLinear):
             raise TypeError(f"LoRA targets '{prefix}', a {type(layer).__name__}; only Linear layers can be adapted")
         in_features, out_features = _in_out_features(layer)
         a_list = [a.astype(mx.float32) for a, _ in pairs]
