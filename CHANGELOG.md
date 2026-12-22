@@ -18,6 +18,16 @@ stability guarantees.
 * **loader:** on packs below 8 bits (the q4 packs), task LoRAs are no longer fused by default, so renders with a LoRA change, use more memory (+0.9 GB peak measured) and take longer (+5 % measured). Set LTX2_LORA_MODE=fused to get the previous behaviour back. lora_mode_from_env() now returns "auto" when the variable is unset.
 * **pipelines:** a negative --image FRAME_IDX (and a negative frame index passed from Python, including tuples given to ic-lora / lipdub) no longer counts back from the end. -1 is now a guide one frame before the clip; use `last` for the final frame. A negative replace is refused.
 
+### Existing renders that change
+
+With the same seed and settings, these renders differ from 0.18.0. Pure text-to-video with the distilled model does not.
+
+* dev renders with STG on (the one-stage and two-stage defaults, a2v, dev retake and extend) ([#248](https://github.com/dgrauet/ltx-2-mlx/issues/248))
+* guided renders with guidance rescale that keep some tokens fixed: input image, image guides, retake, IC-LoRA references ([#249](https://github.com/dgrauet/ltx-2-mlx/issues/249))
+* `ic-lora` with `--conditioning-strength` below 1 ([#252](https://github.com/dgrauet/ltx-2-mlx/issues/252))
+* `hdr-ic-lora` on clips with very deep blacks ([#250](https://github.com/dgrauet/ltx-2-mlx/issues/250))
+* any render with a task LoRA on a pack below 8 bits ([#265](https://github.com/dgrauet/ltx-2-mlx/issues/265), see the breaking changes)
+
 ### Features
 
 * **iclora:** support opt-in ancestral CFG++ sampling, thanks [@zakpucci](https://github.com/zakpucci) ([#236](https://github.com/dgrauet/ltx-2-mlx/issues/236)) ([e5db9dd](https://github.com/dgrauet/ltx-2-mlx/commit/e5db9dd6935d3a2ff00108853d3ccc0f919154f6))
