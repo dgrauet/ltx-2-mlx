@@ -44,6 +44,7 @@ Pure MLX port of [LTX-2](https://github.com/Lightricks/LTX-2) for Apple Silicon.
 git clone https://github.com/dgrauet/ltx-2-mlx.git
 cd ltx-2-mlx
 uv sync --all-extras
+source .venv/bin/activate
 ```
 
 ## Quick Start
