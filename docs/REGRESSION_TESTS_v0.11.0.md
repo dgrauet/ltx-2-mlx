@@ -77,7 +77,7 @@ Goal: Validate every public pipeline still produces correct outputs after the v0
 ## Known divergence vs upstream observed during tests
 
 - `keyframe` rejects the distilled checkpoint with a clear ValueError ("hallucinates unrelated content during interpolation"). Requires explicit `--dev-transformer transformer-dev.safetensors --distilled-lora ltx-2.3-22b-distilled-lora-384.safetensors`. Same constraint upstream.
-- `retake` / `extend` don't expose `--low-ram` — coverage gap noted in CLAUDE.md "## Block Streaming → Coverage" (validated: generate / a2v / keyframe / ic-lora). Both ran fine in eager mode after system thermal/contention pressure subsided.
+- `retake` / `extend` don't expose `--low-ram` — coverage gap noted in docs/reference/pipeline-internals.md "## Block Streaming → Coverage" (validated: generate / a2v / keyframe / ic-lora). Both ran fine in eager mode after system thermal/contention pressure subsided.
 
 ## Outputs (file inventory)
 
