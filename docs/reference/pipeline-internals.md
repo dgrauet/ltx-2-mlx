@@ -106,7 +106,7 @@ LTX-2 stage 1 has weak per-step input/output L1 correlation (Pearson 0.41) and h
 ## IC-LoRA Pipeline
 
 Two-stage pipeline for control-conditioned video generation using official Lightricks IC-LoRAs.
-Uses the distilled model (no CFG) with LoRA fused for Stage 1 only.
+Uses the distilled model (no CFG) with LoRA applied for Stage 1 only (fused, or unfused on packs below 8 bits: [LoRA mode](metal-and-runtime.md#lora-mode-ltx2_lora_mode)).
 
 ### Supported IC-LoRAs
 
@@ -128,7 +128,7 @@ Uses the distilled model (no CFG) with LoRA fused for Stage 1 only.
 ### Critical Implementation Details
 
 - **Memory**: Decoders (VAE decoder, audio, vocoder) loaded on-demand in `generate_and_save()`, NOT during `generate()`. This keeps peak memory under 32GB.
-- **Stage 2 clean transformer**: After Stage 1, the LoRA-fused transformer is deleted and a fresh distilled transformer is loaded. Matches reference's separate `ModelLedger`s.
+- **Stage 2 clean transformer**: After Stage 1, the LoRA-fused transformer is deleted and a fresh distilled transformer is loaded (an unfused LoRA is detached in place, without a reload). Matches reference's separate `ModelLedger`s.
 - **Upsampler denorm/renorm**: The neural upsampler must receive denormalized latents (`vae_encoder.denormalize_latent()` before, `normalize_latent()` after). Without this, Stage 2 produces garbage.
 - **Reference resolution**: Must be 32-aligned for VAE encoder. Computed via `compute_video_latent_shape(num_frames, h // scale, w // scale)` then `* 32`.
 - **Half-res dims floored to mult-32** (0.14.17): `gen_h = (height//2//32)*32` — raw `height//2` crashed the VAE encoder's `space_to_depth` for non-mult-64 targets with `--image` (incl. default 480). Latent-neutral; output snaps down at non-mult-64 dims (requested 480 high → 448 out).
@@ -176,7 +176,7 @@ LTX-2.3 bf16 distilled, 480x704x33: confirmed runs end-to-end on M2 Pro 32 GB. W
 - `generate --two-stages-hq` (res_2s + CFG)
 - `generate --distilled` and `generate --dfr` (the DFR detailing LoRA attaches as a `BlockLoraSource`)
 - `a2v` (audio-to-video) and `a2v --distilled` (`a2v --dfr` is wired the same way, not validated under `--low-ram`)
-- `ic-lora` (control video conditioning, via bind-time LoRA fusion)
+- `ic-lora` (control video conditioning, via bind-time LoRA fusion, or unfused on packs below 8 bits)
 - `hdr-ic-lora` (HDR LoRA as a `BlockLoraSource`)
 - `retake` / `extend` (dev model + CFG; mirrors upstream RetakePipeline's `offload_mode`), `retake --distilled` and `extend --distilled`
 
@@ -280,7 +280,7 @@ The EXR writer needs the optional `hdr` extra: `pip install 'ltx-pipelines-mlx[h
 1. **Inputs**: `--hdr-lora` (`ltx-2.5-22b-ic-lora-sdr-to-hdr-1.0.safetensors` from the gated `Lightricks/LTX-2.5-22b-IC-LoRA-SDR-To-HDR`; accept its licence once, then download it with `huggingface-cli download`) and `--text-embeddings` (the scene-emb `.safetensors` shipped in the same repo, key `video_context`). Both must be local files: anything else (e.g. a repo id) is refused before any download, with the exact `huggingface-cli download` command to run.
 2. **Source**: MP4/MOV (`srgb_gamma` = display sRGB, EOTF applied; `srgb` = linear Rec.709) or an EXR-frame folder (`srgb` / `acescg` / `acescct`, `--frame-rate` mandatory). Converted to ACEScct by the input transform (`utils/hdr_media.py`). Frame count must be 8k+1; the output length matches the source.
 3. **Conditioning order**: the VAE-encoded SDR clip at full resolution is the IC-LoRA reference (downscale 1, strength 1.0 by default). With seam keyframes on (default, `--keyframe-strength` 0.95) every DFR `resolve_canvas` x8 border gets a generated HDR slot plus a 1-frame SDR guide; `--no-keyframes` gives plain IC-LoRA.
-4. **Denoise**: one stage, the 8-step distilled schedule, distilled transformer with the LoRA at fixed strength 1.0 (fused, or a `BlockLoraSource` under `--low-ram`). `--high-quality` duplicates each conditioning frame, generates 2N-1 frames and keeps every other one.
+4. **Denoise**: one stage, the 8-step distilled schedule, distilled transformer with the LoRA at fixed strength 1.0 (fused, or unfused on a pack below 8 bits; a `BlockLoraSource` under `--low-ram`). `--high-quality` duplicates each conditioning frame, generates 2N-1 frames and keeps every other one.
 5. **Precision**: both VAE ends (image encoder, diffusion video decoder) run in **fp32**, the DiT in bf16 (upstream `vae_dtype = float32`); the denoised latent is cast to fp32 explicitly before the decode.
 6. **Decode**: the keyframe-aware **diffusion** decoder streams chunks (`iter_frames`); the DiT is freed first.
 

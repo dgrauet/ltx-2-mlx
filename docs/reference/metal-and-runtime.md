@@ -93,9 +93,26 @@ On a quantized pack, fusing a LoRA in place (`apply_loras`) dequantizes each tar
 `strength * B @ A` and re-quantizes to the pack's int8 / group 64 (or int4). The re-quantization
 error is of the same order as a small LoRA's update. Measured on the LTX-2.5 Ingredients IC-LoRA: the
 update is 0.25-3.6 % of the weight's norm and the error 16-216 % of the update itself; on the detailing
-LoRA at strength 0.5, three layers: 82 %, 36 % and 194 %. Most of what such a LoRA should change is lost.
+LoRA at strength 0.5, three layers: 82 %, 36 % and 194 %. On q8 that error is mostly noise around an
+update that is still there (gain 1.0 on synthetic layers). On q4 the update itself is lost (#257): the
+weights already sit on the int4 grid, so a change smaller than half a step rounds back. With the LTX-2.5
+Colorization IC-LoRA on the q4
+pack (288 layers, median update 1.03 % of the weight's norm), a median 17 % of each layer's update
+survives, and the render stays gray.
 
-`LTX2_LORA_MODE=unfused` (Python: `ltx_core_mlx.loader.attach_loras`) leaves the weights alone and
+**Default** (variable unset). `ltx_core_mlx.loader.resolve_lora_mode` is the single home of the rule: the
+task LoRAs of a call site are applied unfused when at least one layer they target is stored below 8 bits,
+and fused otherwise (8-bit and float layers, the same path as before). The width is derived per targeted
+layer from the stored shapes and the LoRA's `in_features`, so mixed-precision checkpoints are judged on
+the layers the LoRA touches, over all blocks under `--low-ram`. Only shapes are read: the transformer is
+not loaded to find out. The distilled LoRA is always fused and does not count. One INFO line gives the
+mode and the reason. `LTX2_LORA_MODE=fused` or `unfused` overrides the rule for every task LoRA.
+
+Measured on that render (1024×576×49, `ic-lora --single-stage`, M2 Pro 32 GB): unfused took 802 s against
+761 s fused (+5 %) and peaked at 31.5 GB against 30.6 GB (+0.9 GB), and the colours came back (mean
+saturation 13.3 against 0.2).
+
+Unfused mode (Python: `ltx_core_mlx.loader.attach_loras`) leaves the weights alone and
 turns every targeted linear into an adapter that computes `base(x) + (x @ A^T) @ B^T` (strength
 folded into `B` in float32; the ranks of several LoRAs on one layer are stacked). The adapter is the
 original layer with `lora_a` / `lora_b` added (its class subclasses the layer's class and shares its
@@ -106,8 +123,8 @@ dtype when one is set (no `_recast_after_inplace_fusion` is needed: no weight wa
 kept in the LoRA file's dtype, which the float32 activations promote. `AttachedLoras.detach()` puts
 the original module objects back in place, with the same arrays. The handle holds no model memory (weak
 references; the replaced layers it keeps are emptied while the adapter holds their parameters), so a
-pipeline that frees its DiT with LoRAs attached really frees it. Unset or `fused` is today's path,
-untouched. The value is parsed once, when the pipeline is built (`BasePipeline.lora_mode`), so a typo
+pipeline that frees its DiT with LoRAs attached really frees it. The variable
+is parsed once, when the pipeline is built (`BasePipeline.lora_mode`, `"auto"` when unset), so a typo
 fails before any work rather than when the first LoRA is attached.
 
 | call site | unfused | notes |
@@ -123,8 +140,8 @@ Cost: per adapted layer, `rank * (in + out)` multiply-adds per token against `in
 stay resident (the LoRA file's size, e.g. 1.3 GB for a rank-128 IC-LoRA in bf16).
 
 **Unfused LoRAs under `--low-ram`** (#192). The streamed pipelines add each task LoRA as a
-`BlockLoraSource(fuse=False)` (`streamed_lora_fuse(lora_mode)`); `fuse=True` sources (the default, and
-always the distilled LoRA) keep the bind-time fusion. Before each forward,
+`BlockLoraSource(fuse=False)` (`streamed_lora_fuse(lora_mode)`, with the resolved mode); `fuse=True`
+sources (task LoRAs in fused mode, and always the distilled LoRA) keep the bind-time fusion. Before each forward,
 `StreamingLTXModel._sync_lora_adapters` lays out adapters on the shared block for the current
 `fuse=False` sources, through `attach_loras` with zero factors: per targeted layer, the sources' ranks
 stacked in order, each at its largest rank over all blocks. It acts only when that set changes (a
@@ -142,7 +159,9 @@ Tests: `tests/test_unfused_lora.py` (adapter vs dense `W + B @ A`; on a q8 layer
 DiT, fuse + re-quantize vs unfused against a float32 reference; stacking and reverse-order detach;
 detach restores the original objects and the exact output; a freed model is not kept alive; weight
 names unchanged; compute dtype followed; an in-place fusion still reaches an adapted layer; the
-ic-lora / dfr / `--lora` call sites; the default path identical to the fusion; env parsing).
+ic-lora / dfr / `--lora` call sites; the q8 default identical to the fusion; env parsing) and
+`tests/test_lora_mode_default.py` (the default at every call site, resident and streamed, on q4, q6, q8,
+bf16, MXFP4, MXFP8, NVFP4 and mixed packs; overrides; detach; distilled LoRA not counted).
 
 ### Block-sparse stage-2 attention (`LTX2_SOL_TAU`)
 

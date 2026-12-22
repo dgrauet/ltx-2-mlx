@@ -245,8 +245,8 @@ class HDRICLoraPipeline(BasePipeline):
         model_dir: LTX-2.5 pack (local path or HuggingFace repo id).
         hdr_lora: Local SDR-to-HDR IC-LoRA ``.safetensors`` file (:data:`HDR_LORA_FILENAME`).
         text_embeddings: ``.safetensors`` holding the precomputed ``video_context``.
-        low_ram_streaming: Stream transformer blocks (``--low-ram``); the LoRA is then fused per
-            block bind instead of in place.
+        low_ram_streaming: Stream transformer blocks (``--low-ram``); the LoRA is then applied per
+            block bind instead of to the resident model.
 
     Raises:
         ImportError: OpenEXR (the ``hdr`` extra) is missing.
@@ -283,7 +283,8 @@ class HDRICLoraPipeline(BasePipeline):
         self._is_25 = True
         self.video_context = video_context
         # Upstream: ``loras=(LoraPathStrengthAndSDOps(lora_path, 1.0, LTXV_LORA_COMFY_RENAMING_MAP),)``; the
-        # transformer loader fuses it (or attaches a ``BlockLoraSource`` under ``--low-ram``).
+        # transformer loader fuses it, or attaches it unfused on a pack below 8 bits (or attaches a
+        # ``BlockLoraSource`` under ``--low-ram``).
         self._pending_loras = [(lora_path, _HDR_LORA_STRENGTH)]
 
         # Upstream ``vae_dtype = torch.float32``: both VAE ends run in fp32, the DiT in bf16.

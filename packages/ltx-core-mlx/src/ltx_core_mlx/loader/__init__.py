@@ -2,7 +2,13 @@
 
 from ltx_core_mlx.loader.fuse_loras import apply_loras
 from ltx_core_mlx.loader.helpers import parse_model_version
-from ltx_core_mlx.loader.lora_adapters import AttachedLoras, LoRAAdapter, attach_loras, lora_mode_from_env
+from ltx_core_mlx.loader.lora_adapters import (
+    AttachedLoras,
+    LoRAAdapter,
+    attach_loras,
+    lora_mode_from_env,
+    resolve_lora_mode,
+)
 from ltx_core_mlx.loader.primitives import (
     LoraPathStrengthAndSDOps,
     LoraStateDictWithStrength,
@@ -41,4 +47,5 @@ __all__ = [
     "attach_loras",
     "lora_mode_from_env",
     "parse_model_version",
+    "resolve_lora_mode",
 ]

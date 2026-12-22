@@ -42,7 +42,7 @@ ltx-2-mlx generate --distilled \
   --low-ram -f 97 --frame-rate 24 -o fox.mp4
 ```
 
-`--low-ram` is supported on every `generate` mode (incl. `--distilled` and `--dfr`), `a2v`, `ic-lora`, `hdr-ic-lora`, `lipdub`, `retake` and `extend`. Bind-time LoRA fusion handles ic-lora's control LoRAs, custom `--distilled-lora-strength`, and `generate --lora` (community LoRAs). See `## Block Streaming` below for details.
+`--low-ram` is supported on every `generate` mode (incl. `--distilled` and `--dfr`), `a2v`, `ic-lora`, `hdr-ic-lora`, `lipdub`, `retake` and `extend`. Bind-time LoRA fusion handles custom `--distilled-lora-strength`, ic-lora's control LoRAs and `generate --lora` (community LoRAs); on packs below 8 bits the last two are applied unfused instead (`LTX2_LORA_MODE`). See `## Block Streaming` below for details.
 
 ### IC-LoRA Example
 
