@@ -87,6 +87,7 @@ known-first-party = ["ltx_core_mlx", "ltx_pipelines_mlx", "ltx_trainer_mlx"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = [
+    "fp32_matmul: require full float32 precision for GPU matrix products",
     "slow: marks tests that require model weights (deselect with '-m \"not slow\"')",
 ]
 
