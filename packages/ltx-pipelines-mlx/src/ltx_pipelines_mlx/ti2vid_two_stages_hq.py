@@ -135,6 +135,7 @@ class TI2VidTwoStagesHQPipeline(TI2VidTwoStagesPipeline):
         self._require_num_frames_source(num_frames)
         self._require_generated_keyframes_support(generated_keyframes)
         self._check_teacache_supported(enable_teacache)
+        self._drop_dit_with_run_loras()
 
         # --- Text encoding (Prompt Relay: encode the combined prompt) ---
         encode_prompt, relay_token_ranges = self._prompt_relay_setup(prompt, prompt_relay)

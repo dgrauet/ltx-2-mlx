@@ -35,7 +35,7 @@ from ltx_core_mlx.model.transformer.model import LTXModel, X0Model
 from ltx_core_mlx.model.upsampler import LatentUpsampler
 from ltx_core_mlx.utils.memory import aggressive_cleanup
 from ltx_core_mlx.utils.positions import compute_audio_positions, compute_audio_token_count, compute_video_positions
-from ltx_pipelines_mlx._base import BasePipeline
+from ltx_pipelines_mlx._base import BasePipeline, mark_run_loras
 from ltx_pipelines_mlx.scheduler import STAGE_2_SIGMAS, ltx2_schedule, shorten_schedule
 from ltx_pipelines_mlx.utils.generation import is_ltx25_pack
 from ltx_pipelines_mlx.utils.helpers import (
@@ -183,7 +183,11 @@ class TI2VidTwoStagesPipeline(BasePipeline):
         to every stage-2 forward. LoRAs already attached as adapters (``--lora``
         under ``unfused``) keep the weight names, so this fusion still reaches the
         layers they wrap.
+
+        The transformer is then a stage-2 one: the next run frees it and loads a clean
+        one for its stage 1 (:meth:`_drop_dit_with_run_loras`).
         """
+        mark_run_loras(dit)  # first: a run interrupted below must not leave it to the next stage 1
         if self.low_ram_streaming:
             self._swap_to_distilled_streamer()
             return
@@ -398,6 +402,7 @@ class TI2VidTwoStagesPipeline(BasePipeline):
         self._require_num_frames_source(num_frames)
         self._require_generated_keyframes_support(generated_keyframes)
         self._check_teacache_supported(enable_teacache)
+        self._drop_dit_with_run_loras()
 
         # --- Text encoding (Prompt Relay: encode the combined prompt; the negative
         # prompt is a single global prompt, unaffected by the local prompts) ---

@@ -288,6 +288,7 @@ class A2VidPipelineTwoStage(TI2VidTwoStagesPipeline):
         if audio_path is None:
             raise ValueError("audio_path is required for A2VidPipelineTwoStage")
         self._check_teacache_supported(enable_teacache)
+        self._drop_dit_with_run_loras()
         num_frames = snap_num_frames(num_frames)
 
         if audio_max_duration is None:

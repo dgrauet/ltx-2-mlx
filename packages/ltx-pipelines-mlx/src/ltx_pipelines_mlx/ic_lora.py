@@ -39,7 +39,13 @@ from ltx_core_mlx.model.upsampler import LatentUpsampler
 from ltx_core_mlx.utils.memory import aggressive_cleanup
 from ltx_core_mlx.utils.positions import compute_audio_positions, compute_audio_token_count, compute_video_positions
 from ltx_core_mlx.utils.weights import apply_quantization
-from ltx_pipelines_mlx._base import BasePipeline, streamed_lora_fuse, unfused_loras_requested
+from ltx_pipelines_mlx._base import (
+    BasePipeline,
+    has_run_loras,
+    mark_run_loras,
+    streamed_lora_fuse,
+    unfused_loras_requested,
+)
 from ltx_pipelines_mlx.iclora_utils import (
     append_ic_lora_reference_video_conditionings,
     read_lora_reference_downscale_factor,
@@ -194,9 +200,12 @@ class ICLoraPipeline(BasePipeline):
         deltas are not lost to the re-quantization; the distilled LoRA of dev
         mode is still fused (rank 384 on 2.3, 450 on 2.5, on every block
         linear: unfused it would stay resident and add work to every forward).
+
+        Does nothing when the resident transformer still holds them from a previous
+        ``generate``: applying them again would double their effect.
         """
         lora_paths = self._effective_lora_paths()
-        if not lora_paths:
+        if not lora_paths or has_run_loras(self.dit):
             return
 
         assert self.dit is not None
@@ -205,7 +214,6 @@ class ICLoraPipeline(BasePipeline):
         task = [path for path, _ in self._lora_paths]
         lora_mode = resolve_lora_mode(self.lora_mode, task, self.dit) if task else "fused"
         if unfused_loras_requested(lora_mode, self.low_ram_streaming):
-            self._detach_lora_adapters()  # a second call replaces the adapters instead of stacking them
             task_paths = list(self._lora_paths)
             distilled_paths = lora_paths[len(task_paths) :]  # _effective_lora_paths appends it last
             if distilled_paths:
@@ -214,6 +222,7 @@ class ICLoraPipeline(BasePipeline):
                 self._lora_adapters = attach_loras(self.dit, self._load_lora_sds(task_paths))
                 aggressive_cleanup()
                 logger.info(f"Attached {len(task_paths)} LoRA(s) to {len(self._lora_adapters)} layers (unfused)")
+            mark_run_loras(self.dit)
             return
 
         if self.low_ram_streaming:
@@ -234,9 +243,11 @@ class ICLoraPipeline(BasePipeline):
                 )
                 logger.info(f"Attached LoRA streamer: {lora_path} (strength={strength})")
             object.__setattr__(self.dit, "_lora_sources", sources)
+            mark_run_loras(self.dit)
             return
 
         self._fuse_lora_paths_in_place(lora_paths)
+        mark_run_loras(self.dit)
 
     @staticmethod
     def _load_lora_sds(lora_paths: list[tuple[str, float]]) -> list[LoraStateDictWithStrength]:
@@ -281,7 +292,10 @@ class ICLoraPipeline(BasePipeline):
         adapters.detach()
         self._lora_adapters = None
         aggressive_cleanup()
-        return self.dit is not None
+        if self.dit is None:
+            return False
+        mark_run_loras(self.dit, False)
+        return True
 
     def _reload_clean_transformer(self) -> None:
         """Reload the transformer without LoRA for Stage 2.
@@ -306,6 +320,7 @@ class ICLoraPipeline(BasePipeline):
         if self.low_ram_streaming and self.dit is not None:
             old_sources = list(object.__getattribute__(self.dit, "_lora_sources"))
             object.__setattr__(self.dit, "_lora_sources", [])
+            mark_run_loras(self.dit, False)
             for src in old_sources:
                 src.close()
             aggressive_cleanup()
@@ -666,6 +681,7 @@ class ICLoraPipeline(BasePipeline):
             if self.low_memory:
                 self.image_conditioner.free()
                 self.upsampler = None
+                self._loaded = False  # load() must bring the encoder back on the next generate
                 aggressive_cleanup()
             return video_upscaled, audio_latent
 
@@ -729,6 +745,7 @@ class ICLoraPipeline(BasePipeline):
         if self.low_memory:
             self.image_conditioner.free()
             self.upsampler = None
+            self._loaded = False  # load() must bring the encoder back on the next generate
         # Dev mode keeps both LoRAs across stages (matches Comfy two-stage
         # IC-LoRA workflows, which never reload a clean model). Legacy distilled
         # mode reloads the clean transformer (separate model ledgers), unless the

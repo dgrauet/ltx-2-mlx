@@ -55,6 +55,21 @@ if TYPE_CHECKING:
     from ltx_pipelines_mlx.utils.stepwise import StepwisePreview
 
 
+def mark_run_loras(dit: object, applied: bool = True) -> None:
+    """Note on the transformer itself that a run applied LoRAs to it (or removed them).
+
+    The transformer stays resident between two ``generate`` calls. The note is kept on the model, so it goes
+    away with it: a transformer that was freed and loaded again starts without it. LoRAs applied while loading
+    (``_pending_loras``) are part of the clean model and are not noted.
+    """
+    object.__setattr__(dit, "_run_loras", applied)
+
+
+def has_run_loras(dit: object) -> bool:
+    """Whether :func:`mark_run_loras` noted LoRAs on ``dit`` (``False`` for ``None``)."""
+    return getattr(dit, "_run_loras", False) is True
+
+
 def apply_compute_dtype_from_env(dit: LTXModel) -> LTXModel:
     """Apply ``LTX2_COMPUTE_DTYPE`` to a freshly loaded DiT (unset: no change).
 
@@ -731,6 +746,16 @@ class BasePipeline:
             _materialize(dit.parameters())
             aggressive_cleanup()
             return apply_compute_dtype_from_env(dit)
+
+    def _drop_dit_with_run_loras(self) -> None:
+        """Free a transformer that still holds the stage-2 LoRA of a previous run; stage 1 then loads a clean one.
+
+        Called before the prompt is encoded, so that the stale transformer does not sit beside the text encoder.
+        """
+        if has_run_loras(self.dit):
+            self.dit = None
+            self._loaded = False
+            aggressive_cleanup()
 
     def _recast_after_inplace_fusion(self, dit: LTXModel | None = None) -> None:
         """Re-apply the DiT's compute dtype after weights were fused in place.
