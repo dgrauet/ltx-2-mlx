@@ -347,6 +347,7 @@ class LipDubPipeline(ICLoraPipeline):
         if self.low_memory:
             self.image_conditioner.free()
             self.upsampler = None
+            self._loaded = False  # load() must bring the encoder back on the next generate_lipdub
 
         # IC-LoRA stays fused for stage 2 (upstream keeps loras attached on self.stage).
         # Intentional divergence from ic_lora.py which reloads a clean transformer.

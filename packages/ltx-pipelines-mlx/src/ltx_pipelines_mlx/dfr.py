@@ -64,7 +64,7 @@ from ltx_core_mlx.model.video_vae.tiling import DimensionTilingConfig, TileCount
 from ltx_core_mlx.utils.memory import aggressive_cleanup
 from ltx_core_mlx.utils.positions import compute_audio_positions, compute_audio_token_count, compute_video_positions
 from ltx_core_mlx.utils.weights import apply_quantization
-from ltx_pipelines_mlx._base import resolve_distilled_nag, streamed_lora_fuse, unfused_loras_requested
+from ltx_pipelines_mlx._base import mark_run_loras, resolve_distilled_nag, streamed_lora_fuse, unfused_loras_requested
 from ltx_pipelines_mlx.dfr_layout import (
     TemporalTilePlan,
     TilePrefix,
@@ -549,6 +549,7 @@ class DFRPipeline(DistilledPipeline):
 
             import mlx.utils
 
+            mark_run_loras(self.dit)  # first: a run interrupted below must not leave it to the next stage 1
             model_sd = StateDict(sd=dict(mlx.utils.tree_flatten(self.dit.parameters())), size=0, dtype=set())
             lora_sd = SafetensorsStateDictLoader().load(path, sd_ops=LTXV_LORA_COMFY_RENAMING_MAP)
             fused = apply_loras(
@@ -589,6 +590,18 @@ class DFRPipeline(DistilledPipeline):
         self.dit = None
         aggressive_cleanup()
         self.dit = self._load_transformer_with_optional_streaming(self._resolve_distilled_transformer(self.model_dir))
+
+    def _drop_dit_with_run_loras(self) -> None:
+        """Remove the detailing LoRA a previous run left on the transformer, so that stage 1 runs without it.
+
+        In place when it streams or is unfused; a transformer it was fused into is freed, for ``load()``.
+        """
+        if self._detailing_adapters is not None or self._detailing_source is not None:
+            if self.dit is not None:
+                self._detach_detailing_lora()
+            self._detailing_adapters = None  # the transformer was freed with the LoRA on it
+            self._detailing_source = None
+        super()._drop_dit_with_run_loras()
 
     # ---- temporal upsampler -----------------------------------------------------------
     def _resolve_temporal_upsampler_path(self) -> Path:
@@ -718,6 +731,7 @@ class DFRPipeline(DistilledPipeline):
                     "The DFR spatial epilogue tiles its own model calls; modality tiling (--tile-*) is refused"
                 )
             height, width = self._floor_epilogue_resolution(height, width)
+        self._drop_dit_with_run_loras()
         # Resolve (and download) the detailing LoRA before any text encoding: it is required
         # by stage 2, so a bad path must fail here rather than after a full stage-1 render.
         self._resolve_detailing_lora()
