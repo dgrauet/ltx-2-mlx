@@ -32,6 +32,15 @@ from ltx_core_mlx.model.transformer.transformer import BasicAVTransformerBlock
 TIMESTEP_DIM = 256
 SCALE = 1000.0
 
+# CI runs this module on the CPU (see ``_cpu_backend_on_ci``), where bf16 GEMMs at
+# the real widths took 12 to 18 min per job and the shrunken GEMM never matched the
+# full one, so the deferred-gather tests were skipped. The logic under test depends
+# on the token count, not on the width: CI keeps the tokens and divides the widths.
+# The real widths run locally, on the Metal kernels they are about.
+_WIDTH_DIVISOR = 16 if os.environ.get("CI") else 1
+VIDEO_DIM = 4096 // _WIDTH_DIVISOR
+AUDIO_DIM = 2048 // _WIDTH_DIVISOR
+
 # Elements per equality-reduction chunk. Far below ~2^27, where mlx 0.32.2
 # Metal all-reductions go wrong on M1-family GPUs (see module docstring).
 _EQ_CHUNK = 1 << 24
@@ -147,8 +156,8 @@ SHAPES_PRODUCTION = ((1, 20000), (1, 30000), (2, 8192))
 
 
 def test_dedupe_is_bit_identical_video() -> None:
-    """9-param video AdaLN at 4096, every sigma pattern x CI-sized shapes."""
-    mod = _module(4096, 9)
+    """9-param video AdaLN, every sigma pattern x CI-sized shapes."""
+    mod = _module(VIDEO_DIM, 9)
     for pattern in PATTERNS:
         for batch, tokens in SHAPES:
             _assert_identical(mod, _embed(_pattern(pattern, batch, tokens)), f"video/{pattern}/{batch}x{tokens}")
@@ -157,15 +166,15 @@ def test_dedupe_is_bit_identical_video() -> None:
 @pytest.mark.slow
 def test_dedupe_is_bit_identical_video_production_scale() -> None:
     """Same property at production token counts (needs > CI-runner RAM)."""
-    mod = _module(4096, 9)
+    mod = _module(VIDEO_DIM, 9)
     for pattern in PATTERNS:
         for batch, tokens in SHAPES_PRODUCTION:
             _assert_identical(mod, _embed(_pattern(pattern, batch, tokens)), f"video/{pattern}/{batch}x{tokens}")
 
 
 def test_dedupe_is_bit_identical_other_heads() -> None:
-    """Audio (2048) and the 4-param AV cross-attention heads."""
-    for dim, num_params in ((2048, 9), (4096, 4), (2048, 4)):
+    """Audio and the 4-param AV cross-attention heads."""
+    for dim, num_params in ((AUDIO_DIM, 9), (VIDEO_DIM, 4), (AUDIO_DIM, 4)):
         mod = _module(dim, num_params, seed=dim + num_params)
         for pattern in PATTERNS:
             _assert_identical(mod, _embed(_pattern(pattern, 1, 8192)), f"{dim}/{num_params}/{pattern}")
@@ -174,7 +183,7 @@ def test_dedupe_is_bit_identical_other_heads() -> None:
 @pytest.mark.slow
 def test_dedupe_is_bit_identical_other_heads_production_scale() -> None:
     """Same heads at production token counts (needs > CI-runner RAM)."""
-    for dim, num_params in ((2048, 9), (4096, 4), (2048, 4)):
+    for dim, num_params in ((AUDIO_DIM, 9), (VIDEO_DIM, 4), (AUDIO_DIM, 4)):
         mod = _module(dim, num_params, seed=dim + num_params)
         for pattern in PATTERNS:
             _assert_identical(mod, _embed(_pattern(pattern, 1, 20000)), f"{dim}/{num_params}/{pattern}")
@@ -182,14 +191,14 @@ def test_dedupe_is_bit_identical_other_heads_production_scale() -> None:
 
 def test_dedupe_repeats_are_stable_across_calls() -> None:
     """After calibration the fast path must keep matching, step after step."""
-    mod = _module(4096, 9, seed=11)
+    mod = _module(VIDEO_DIM, 9, seed=11)
     for sigma in (1.0, 0.8, 0.55, 0.3, 0.05):
         _assert_identical(mod, _embed(_pattern("two", 1, 8192, sigma=sigma)), f"sigma={sigma}")
 
 
 def test_small_inputs_take_the_original_path() -> None:
     """Below the row threshold nothing is deduped, and results still match."""
-    mod = _module(2048, 9, seed=5)
+    mod = _module(AUDIO_DIM, 9, seed=5)
     _assert_identical(mod, _embed(_pattern("two", 1, 512)), "small")
 
 
@@ -197,7 +206,7 @@ def test_kill_switch_disables_dedupe() -> None:
     prev = model_mod._ADALN_DEDUPE
     model_mod._ADALN_DEDUPE = False
     try:
-        mod = _module(2048, 9, seed=7)
+        mod = _module(AUDIO_DIM, 9, seed=7)
         _assert_identical(mod, _embed(_pattern("two", 1, 8192)), "kill-switch")
     finally:
         model_mod._ADALN_DEDUPE = prev
@@ -266,27 +275,27 @@ def _assert_unpack_identical(dim: int, num_params: int, pattern: str, batch: int
 def test_lazy_unpack_is_bit_identical() -> None:
     """Deferred per-block expansion == eager unpack of the gathered tensor."""
     for pattern in ("uniform", "two", "four"):
-        _assert_unpack_identical(4096, 9, pattern, 1, 8192)
-    for dim, num_params in ((2048, 9), (4096, 4), (2048, 4)):
+        _assert_unpack_identical(VIDEO_DIM, 9, pattern, 1, 8192)
+    for dim, num_params in ((AUDIO_DIM, 9), (VIDEO_DIM, 4), (AUDIO_DIM, 4)):
         _assert_unpack_identical(dim, num_params, "two", 1, 8192)
-    _assert_unpack_identical(4096, 9, "two", 2, 4096)  # batch > 1
-    _assert_unpack_identical(4096, 9, "ramp", 1, 8192)  # worst case, still deduped
+    _assert_unpack_identical(VIDEO_DIM, 9, "two", 2, 4096)  # batch > 1
+    _assert_unpack_identical(VIDEO_DIM, 9, "ramp", 1, 8192)  # worst case, still deduped
 
 
 @pytest.mark.slow
 def test_lazy_unpack_is_bit_identical_production_scale() -> None:
     """Same property at production token counts (needs > CI-runner RAM)."""
     for pattern in ("uniform", "two", "four"):
-        _assert_unpack_identical(4096, 9, pattern, 1, 20000)
-    for dim, num_params in ((2048, 9), (4096, 4), (2048, 4)):
+        _assert_unpack_identical(VIDEO_DIM, 9, pattern, 1, 20000)
+    for dim, num_params in ((AUDIO_DIM, 9), (VIDEO_DIM, 4), (AUDIO_DIM, 4)):
         _assert_unpack_identical(dim, num_params, "two", 1, 20000)
-    _assert_unpack_identical(4096, 9, "two", 2, 8192)  # batch > 1
-    _assert_unpack_identical(4096, 9, "ramp", 1, 20000)  # worst case, still deduped
+    _assert_unpack_identical(VIDEO_DIM, 9, "two", 2, 8192)  # batch > 1
+    _assert_unpack_identical(VIDEO_DIM, 9, "ramp", 1, 20000)  # worst case, still deduped
 
 
 def test_lazy_carrier_holds_only_the_distinct_rows() -> None:
     """The whole point: what survives the call is a handful of rows, not B*N."""
-    mod = _module(4096, 9, seed=21)
+    mod = _module(VIDEO_DIM, 9, seed=21)
     t_emb = _embed(_pattern("two", 1, 8192))
     LTXModel._adaln_per_token(None, mod, t_emb)  # calibrating call returns the reference
     params, embedded = LTXModel._adaln_per_token(None, mod, t_emb)
@@ -295,13 +304,13 @@ def test_lazy_carrier_holds_only_the_distinct_rows() -> None:
     assert isinstance(embedded, PerTokenAdaLNParams)
     assert params.unique_rows == 2, f"expected 2 distinct rows, got {params.unique_rows}"
     assert embedded.unique_rows == 2, f"expected 2 distinct rows, got {embedded.unique_rows}"
-    assert params.shape == (1, 8192, 9 * 4096)
-    assert embedded.shape == (1, 8192, 4096)
+    assert params.shape == (1, 8192, 9 * VIDEO_DIM)
+    assert embedded.shape == (1, 8192, VIDEO_DIM)
 
 
 def test_lazy_kill_switch_materialises_eagerly() -> None:
     """LTX2_ADALN_LAZY=0 restores the eager gather, bit for bit."""
-    mod = _module(2048, 9, seed=13)
+    mod = _module(AUDIO_DIM, 9, seed=13)
     t_emb = _embed(_pattern("two", 1, 8192))
     ref_p, ref_e = _reference(mod, t_emb)
 
@@ -320,7 +329,7 @@ def test_lazy_kill_switch_materialises_eagerly() -> None:
 
 def test_lazy_declines_when_dedupe_declines() -> None:
     """Nothing to defer without the dedupe -- both fallbacks return arrays."""
-    mod = _module(2048, 9, seed=17)
+    mod = _module(AUDIO_DIM, 9, seed=17)
     small = _embed(_pattern("two", 1, 512))  # below the dedupe row threshold
     params, embedded = LTXModel._adaln_per_token(None, mod, small)
     assert isinstance(params, mx.array) and isinstance(embedded, mx.array)
@@ -354,8 +363,8 @@ def test_verdict_does_not_transport_between_modules() -> None:
     carrier) before its own dedupe kicks in.
     """
     t_emb = _embed(_pattern("two", 1, 4096))
-    mod_a = _module(4096, 9, seed=1)
-    mod_b = _module(4096, 9, seed=2)
+    mod_a = _module(VIDEO_DIM, 9, seed=1)
+    mod_b = _module(VIDEO_DIM, 9, seed=2)
 
     LTXModel._adaln_per_token(None, mod_a, t_emb)  # calibrates A
     probe_a, _ = LTXModel._adaln_per_token(None, mod_a, t_emb)
@@ -377,7 +386,7 @@ def test_plan_never_reaches_module_parameters() -> None:
     weight-loading contracts must not see it."""
     from mlx.utils import tree_flatten
 
-    mod = _module(2048, 4, seed=3)
+    mod = _module(AUDIO_DIM, 4, seed=3)
     t_emb = _embed(_pattern("two", 1, 4096))
     LTXModel._adaln_per_token(None, mod, t_emb)
     LTXModel._adaln_per_token(None, mod, t_emb)
