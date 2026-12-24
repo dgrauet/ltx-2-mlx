@@ -167,6 +167,13 @@ and applies to every consumer of the package.
   release PRs, weekly and on demand (`gh workflow run CI`), and is skipped on
   draft PRs, docs-only changes and pushes to `main`
   (`.github/scripts/ci-plan.sh`). The PR title is linted by `pr-title.yml`.
+- **The repository owner can replace the macOS job by a local run.** When the head
+  commit of a PR carries a successful `local/macos (<python>)` status from the
+  owner's account for every Python version of the matrix, the plan job skips the
+  macOS job. The status comes from [mac-gate](https://github.com/dgrauet/mac-gate),
+  run before pushing, and is tied to the commit: each new push needs a new run.
+  Contributors have nothing to do: without the status, the macOS job runs as
+  usual. The weekly run always uses GitHub's runners.
 - One PR = one logical concern. Split mixed work into multiple PRs so
   each carries a coherent version bump (see PR #8/#9/#10 splitting the
   upstream PR #212 sync into additive / default-changes / new-pipeline).

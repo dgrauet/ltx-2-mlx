@@ -10,9 +10,15 @@
 #   - release PRs, the weekly schedule and manual runs: the full matrix (FULL_MATRIX);
 #   - draft PRs and pushes to main (already tested in the PR): no macOS job;
 #   - the weekly schedule is skipped when main did not change during the week.
+#   - pull requests whose head commit the repository owner already tested on a Mac: no
+#     macOS job. The proof is one successful commit status per matrix entry, named
+#     "local/macos (<entry>)" and created by the owner's account. Posting a status needs
+#     write access, and it is tied to the commit: any new push needs a new one. If the
+#     statuses are missing or cannot be read, the macOS jobs run as usual.
 #
 # Inputs (env): EVENT, BASE_SHA, HEAD_SHA, HEAD_REF, DRAFT, and optionally
-#   PR_MATRIX / FULL_MATRIX (JSON lists, default ["default"]) and MAC_PATHS (ERE).
+#   PR_MATRIX / FULL_MATRIX (JSON lists, default ["default"]) and MAC_PATHS (ERE);
+#   REPO, OWNER and GH_TOKEN to accept the owner's local runs.
 # Outputs (GITHUB_OUTPUT, or stdout when run locally): run_tests, pythons.
 set -euo pipefail
 
@@ -20,6 +26,20 @@ FULL=${FULL_MATRIX:-'["default"]'}
 PR=${PR_MATRIX:-$FULL}
 # Paths that never change what the macOS jobs check.
 DOCS_ONLY_RE='(\.md$|^docs/|^LICENSE|^\.github/(ISSUE_TEMPLATE|PULL_REQUEST_TEMPLATE)|^\.github/dependabot\.yml$)'
+
+# Succeeds when the owner's latest status is a success for every entry of matrix $1.
+attested() {
+  [[ -n "${REPO:-}" && -n "${OWNER:-}" ]] || return 1
+  local statuses
+  statuses=$(gh api --paginate --slurp "repos/$REPO/commits/$HEAD_SHA/statuses?per_page=100") || return 1
+  # The API lists statuses newest first, so [0] is the current one of its context.
+  jq -e --arg owner "$OWNER" --argjson matrix "$1" '
+    add as $all
+    | ($matrix | length > 0) and all($matrix[]; . as $entry
+        | [$all[] | select(.context == "local/macos (\($entry))")][0]
+        | .state == "success" and .creator.login == $owner)
+  ' <<<"$statuses" >/dev/null
+}
 
 run_tests=true
 pythons=$PR
@@ -44,6 +64,9 @@ case "${EVENT:-}" in
       else
         reason="relevant change: PR matrix"
       fi
+    fi
+    if [[ "$run_tests" == "true" ]] && attested "$pythons"; then
+      run_tests=false; reason="tested locally by $OWNER on ${HEAD_SHA:0:7}: $pythons"
     fi
     ;;
   push)
