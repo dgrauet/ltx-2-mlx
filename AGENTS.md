@@ -174,6 +174,11 @@ and applies to every consumer of the package.
   run before pushing, and is tied to the commit: each new push needs a new run.
   Contributors have nothing to do: without the status, the macOS job runs as
   usual. The weekly run always uses GitHub's runners.
+- **A green macOS job does not cover the AdaLN deferred gather.** Its three tests in
+  `tests/test_adaln_dedupe.py` are skipped on GitHub's runners and in the mac-gate
+  VM. After a change to the AdaLN dedupe, also run
+  `uv run pytest tests/test_adaln_dedupe.py -m "not slow" -rs` on a Mac, without
+  `CI` set, and check that nothing is skipped.
 - One PR = one logical concern. Split mixed work into multiple PRs so
   each carries a coherent version bump (see PR #8/#9/#10 splitting the
   upstream PR #212 sync into additive / default-changes / new-pipeline).
