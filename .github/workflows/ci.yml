@@ -95,7 +95,7 @@ jobs:
     if: needs.plan.outputs.run_tests == 'true'
     runs-on: macos-15
     # A wedged Metal command buffer on the M1 runners once burned the full 6 h
-    # default; the suite normally finishes in ~5 min.
+    # default; the suite normally finishes in ~6 min.
     timeout-minutes: 45
     strategy:
       matrix:

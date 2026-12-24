@@ -32,11 +32,13 @@ from ltx_core_mlx.model.transformer.transformer import BasicAVTransformerBlock
 TIMESTEP_DIM = 256
 SCALE = 1000.0
 
-# CI runs this module on the CPU (see ``_cpu_backend_on_ci``), where bf16 GEMMs at
-# the real widths took 12 to 18 min per job and the shrunken GEMM never matched the
-# full one, so the deferred-gather tests were skipped. The logic under test depends
-# on the token count, not on the width: CI keeps the tokens and divides the widths.
-# The real widths run locally, on the Metal kernels they are about.
+# With ``CI`` set, this module runs on the CPU (see ``_cpu_backend_on_ci``), where
+# bf16 GEMMs at the real widths took 12 to 18 min per job. The logic under test
+# depends on the token count, not on the width: CI keeps the tokens and divides the
+# widths. This saves time only: on GitHub's runners and in the mac-gate VM, the
+# shrunken GEMM still does not match the full one, so the three deferred-gather tests
+# are skipped there. Run this module on a Mac without ``CI`` to cover them, at the
+# real widths and on Metal.
 _WIDTH_DIVISOR = 16 if os.environ.get("CI") else 1
 VIDEO_DIM = 4096 // _WIDTH_DIVISOR
 AUDIO_DIM = 2048 // _WIDTH_DIVISOR
