@@ -10,6 +10,13 @@ version: breaking changes bump `y`, additive changes bump `z`. See
 [`docs/PIPELINE_MATURITY.md`](docs/PIPELINE_MATURITY.md) for per-pipeline
 stability guarantees.
 
+## [0.19.1](https://github.com/dgrauet/ltx-2-mlx/compare/v0.19.0...v0.19.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **pipelines:** make a second generate on one pipeline match the first ([#277](https://github.com/dgrauet/ltx-2-mlx/issues/277)) ([fa03da0](https://github.com/dgrauet/ltx-2-mlx/commit/fa03da0f62d98a1048998c9836a46feadff79c9e))
+
 ## [0.19.0](https://github.com/dgrauet/ltx-2-mlx/compare/v0.18.0...v0.19.0) (2026-12-22)
 
 
