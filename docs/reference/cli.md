@@ -4,7 +4,7 @@ Every subcommand with worked examples. The flag-by-flag table for users is [docs
 
 ## CLI Commands
 
-The user-facing pipelines guide (decision tree, per-pipeline cards, flag matrix) lives at [docs/PIPELINES.md](../PIPELINES.md); `tests/test_docs_flags.py` keeps its flag lists in sync with `cli.py`. Quick reference:
+The user-facing pipelines guide (decision tree, per-pipeline cards, flag matrix) lives at [docs/PIPELINES.md](../PIPELINES.md); `tests/test_docs_flags.py` keeps its flag lists, and the `train` and `preprocess` lists of this page, in sync with `cli.py`. Quick reference:
 
 Entry point: `uv run ltx-2-mlx <command>`. Available commands:
 
@@ -435,6 +435,8 @@ Source encode (`encode_video_tensor` / `encode_source_audio_latent` in `retake.p
 
 ### Training Example
 
+To cut long videos into clips first, see [`slice`](../PIPELINES.md#slice) in the pipelines guide.
+
 ```bash
 # 1. Preprocess videos into latents + conditions
 ltx-2-mlx preprocess \
@@ -447,7 +449,7 @@ ltx-2-mlx preprocess \
 ltx-2-mlx train --config packages/ltx-trainer/configs/lora_t2v.yaml
 ```
 
-Flags for `preprocess`: `--height`, `--width` (resize, must be divisible by 32), `--max-frames` (default 97), `--captions` (directory with .txt files matching video stems), `--caption-ext`, `--with-audio` (also encode audio latents for joint audio-video training), `--frame-rate` (override the fps probed per clip), `--gemma`.
+Flags for `preprocess`: `--videos` (required, searched recursively), `--output` (required), `--model`, `--height`, `--width` (resize, must be divisible by 32; give both, one alone is ignored), `--max-frames` (default 97), `--captions` (directory with .txt files matching video stems; default: the .txt file next to each video, else its file name), `--caption-ext` (default `.txt`), `--with-audio` (also encode audio latents for joint audio-video training), `--frame-rate` (override the fps probed per clip), `--gemma`.
 
 Flags for `train`: `--config` (required, path to YAML config), `--low-ram` (gradient checkpointing; fits the dev model on 64 GB). See `packages/ltx-trainer/configs/` for examples.
 

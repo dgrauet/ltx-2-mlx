@@ -1,4 +1,9 @@
-"""docs/PIPELINES.md must list every CLI flag, and must not list flags the CLI does not have."""
+"""The docs must list every CLI flag, and the guide must not list flags the CLI does not have.
+
+A subcommand is documented in docs/PIPELINES.md unless ``UTILITY_PASSAGES`` says otherwise.
+A docs-only pull request runs this file only when it changes a page named in ``TESTED_DOCS``
+(.github/workflows/ci.yml): add a page there when a test starts to read it.
+"""
 
 from __future__ import annotations
 
@@ -10,9 +15,21 @@ import pytest
 
 from ltx_pipelines_mlx.cli import _build_parser
 
-DOC = Path(__file__).resolve().parents[1] / "docs" / "PIPELINES.md"
-SUBCOMMANDS = ("generate", "a2v", "ic-lora", "hdr-ic-lora", "lipdub", "retake", "extend")
+DOCS = Path(__file__).resolve().parents[1] / "docs"
+GUIDE = "PIPELINES.md"
+CLI_REFERENCE = "reference/cli.md"
 FLAG_RE = re.compile(r"`(--[a-z0-9][a-z0-9-]*)")
+
+# Utilities share flag names with the pipelines (`--output`, `--height`), so finding a name
+# somewhere in the guide proves nothing for them. Each one has its own passage: the page, and
+# how the first line of the passage starts. It ends at a blank line or at the next bullet.
+UTILITY_PASSAGES = {
+    "enhance": (GUIDE, "- **`enhance`**"),
+    "info": (GUIDE, "- **`info`**"),
+    "slice": (GUIDE, "| `slice` flag |"),
+    "train": (CLI_REFERENCE, "Flags for `train`:"),
+    "preprocess": (CLI_REFERENCE, "Flags for `preprocess`:"),
+}
 
 
 def _subparsers_action() -> argparse._SubParsersAction:
@@ -28,7 +45,7 @@ def _subparser(name: str) -> argparse.ArgumentParser:
 
 
 def all_subcommand_names() -> set[str]:
-    """Every subcommand the CLI defines, not just the ones the guide documents."""
+    """Every subcommand the CLI defines, so that a new one has to be documented too."""
     return set(_subparsers_action().choices)
 
 
@@ -46,15 +63,32 @@ def documented_flags(text: str) -> set[str]:
     return set(FLAG_RE.findall(text))
 
 
+def passage(text: str, start: str) -> str:
+    """The lines from the one that begins with ``start`` to a blank line or the next bullet."""
+    lines = text.splitlines()
+    first = next((i for i, line in enumerate(lines) if line.startswith(start)), None)
+    if first is None:
+        return ""
+    end = first + 1
+    while end < len(lines) and lines[end].strip() and not lines[end].startswith("- "):
+        end += 1
+    return "\n".join(lines[first:end])
+
+
 @pytest.fixture(scope="module")
 def doc_text() -> str:
-    return DOC.read_text(encoding="utf-8")
+    return (DOCS / GUIDE).read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize("subcommand", SUBCOMMANDS)
+@pytest.mark.parametrize("subcommand", sorted(all_subcommand_names()))
 def test_every_cli_flag_is_documented(subcommand, doc_text):
-    missing = parser_flags(subcommand) - documented_flags(doc_text)
-    assert not missing, f"{subcommand}: flags missing from docs/PIPELINES.md: {sorted(missing)}"
+    page, where, text = GUIDE, "", doc_text
+    if subcommand in UTILITY_PASSAGES:
+        page, start = UTILITY_PASSAGES[subcommand]
+        where = f", in the passage that starts with {start!r}"
+        text = passage((DOCS / page).read_text(encoding="utf-8"), start)
+    missing = parser_flags(subcommand) - documented_flags(text)
+    assert not missing, f"{subcommand}: flags missing from docs/{page}{where}: {sorted(missing)}"
 
 
 def test_every_documented_flag_exists(doc_text):

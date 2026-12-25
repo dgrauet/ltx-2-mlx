@@ -166,7 +166,9 @@ and applies to every consumer of the package.
   every commit. The `test` job runs Python 3.12 only on PRs, the full matrix on
   release PRs, weekly and on demand (`gh workflow run CI`), and is skipped on
   draft PRs, docs-only changes and pushes to `main`
-  (`.github/scripts/ci-plan.sh`). The PR title is linted by `pr-title.yml`.
+  (`.github/scripts/ci-plan.sh`). Docs that a test compares with the CLI count
+  as code: they are listed in `TESTED_DOCS` (`ci.yml`), so add a page there when
+  a test starts to read it. The PR title is linted by `pr-title.yml`.
 - **The repository owner can replace the macOS job by a local run.** When the head
   commit of a PR carries a successful `local/macos (<python>)` status from the
   owner's account for every Python version of the matrix, the plan job skips the

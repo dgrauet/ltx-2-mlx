@@ -47,6 +47,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR_MATRIX: '["3.12"]'
           FULL_MATRIX: '["3.11", "3.12"]'
+          # Docs compared with the CLI by test_docs_flags.py and test_cli_help.py.
+          TESTED_DOCS: '^docs/(PIPELINES|PIPELINE_MATURITY|reference/cli)\.md$'
         run: bash .github/scripts/ci-plan.sh
 
   lint:
