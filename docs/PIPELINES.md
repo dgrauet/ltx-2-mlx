@@ -1,6 +1,6 @@
 # Pipelines guide — which pipeline, which flags
 
-Current as of **v0.16.3**. Architecture and internals: [AGENTS.md](../AGENTS.md) and [reference/](reference/).
+Architecture and internals: [AGENTS.md](../AGENTS.md) and [reference/](reference/).
 Stability tiers: [PIPELINE_MATURITY.md](PIPELINE_MATURITY.md).
 User-facing overview: [README.md](../README.md).
 
@@ -206,11 +206,37 @@ These subcommands do not generate video and have no column in the matrix below.
 
 - **`enhance`** rewrites a prompt with Gemma and prints it. Takes `--prompt`, `--gemma`, `--seed`, and `--mode`. Gemma 3 only, so it raises on 2.5 packs, which ship Gemma 4.
 - **`info`** lists a pack's safetensors files and a naive RAM estimate (total weight size × 1.3). The estimate ignores `--low-ram` and which transformer a mode loads, so it heavily overstates 2.5 packs, which carry dev + distilled + Gemma 4. Takes `--model`.
-- **`train`** trains a LoRA or a full model from a YAML config file. Takes a config path and `--low-ram`.
-- **`preprocess`** encodes raw videos into latents and conditions for training. Takes a video directory, a caption directory and extension, an output directory, `--model`, `--gemma`, `--height`, `--width`, `--frame-rate`, a maximum frame count, and an audio switch.
-- **`slice`** cuts long source videos into training clips. Takes an output directory plus clip-selection options (timecodes, interval, sampling, minimum length, maximum clip count, head and tail trims, resolution, fit mode, frame rate, encoder quality, caption template).
+- **`train`** trains a LoRA or a full model from a YAML config file. Takes `--config` and `--low-ram`. [Details](reference/cli.md#training-example).
+- **`preprocess`** encodes raw videos into latents and conditions for training. [Flags and example](reference/cli.md#training-example).
+- **`slice`** cuts long source videos into training clips. [Flags below](#slice).
 
-Run `ltx-2-mlx <subcommand> --help` for the exact spelling of these options.
+### `slice`
+
+Cuts long source videos into training clips of one size and frame rate, sound included.
+
+- **Usage:** `ltx-2-mlx slice SOURCE [SOURCE ...] --output DIR`. A source is a video file or a folder (`.mp4`, `.mov`, `.avi`, `.mkv`, `.webm`; subfolders are not searched).
+- **Produces:** `DIR/<source name>/<source name>_000.mp4`, `_001.mp4`, and so on: H.264 video with 16 kHz stereo AAC sound. A source without sound gives silent clips and a warning.
+- **Example:** `ltx-2-mlx slice interview.mp4 -o clips --res 512x768 --skip-start 10 --max-clips 40 --caption-template "a person talking"`, then `ltx-2-mlx preprocess --videos clips -o data --with-audio`.
+
+| `slice` flag | Default | Meaning |
+|---|---|---|
+| `--output`, `-o` | required | Output folder. Each source gets its own subfolder. |
+| `--interval` | 4.0 | Clip length in seconds. The last clip of a source can be shorter. |
+| `--min-length` | 2.0 | Drop clips shorter than this many seconds. An `--interval` below this value gives no clip at all, without an error. |
+| `--skip-start` | 0.0 | Seconds to skip at the start of each source. |
+| `--skip-end` | 0.0 | Seconds to skip at the end of each source. |
+| `--max-clips` | all | Maximum number of clips per source. |
+| `--sample` | `even` | Which clips `--max-clips` keeps: `even` spreads them over the whole source, `sequential` takes the first ones. |
+| `--timecodes` | — | Text file with the clips to cut, one `start,end` pair per line, in seconds (`12.5,16.5`; `00:12` is refused). Blank lines and lines that start with `#` are ignored. The list applies to every source and replaces the six selection flags above, from `--interval` to `--sample`. |
+| `--res` | `384x384` | Clip size, width × height, both divisible by 32. |
+| `--fit` | `crop` | How a source with another aspect ratio fills that size, never distorted: `crop` cuts the edges, `pad` adds black bars. |
+| `--fps` | 24.0 | Frame rate of the clips. |
+| `--crf` | 18 | x264 quality. Lower is better and gives larger files. |
+| `--caption-template` | — | Write this text to a `.txt` file next to each new clip, to edit by hand. `preprocess` reads these files without `--captions`. |
+
+- **Existing clips are kept:** a clip whose file already exists is neither cut again nor given a caption, even if the flags changed. Use a new output folder to change the settings.
+- **Give each source its own file name:** two sources with the same name in different folders share one subfolder, and a clip of the second one is skipped when its number is already taken.
+- **Clip length and `preprocess`:** it keeps 8k + 1 frames per clip, so a default clip (4 s at 24 fps, 96 frames) is encoded as 89 frames.
 
 ## Common flags
 
