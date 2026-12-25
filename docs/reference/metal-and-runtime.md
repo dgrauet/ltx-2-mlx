@@ -230,12 +230,33 @@ SyncNet LSE-C, background warping error after optical flow):
 | `--low-ram` 576×1024×121 | 30.8 dB / 0.925 | 0.67 / 0.66 | 0 / 0.06 | 0.53 / 0.65 | 0.138 / 0.137 |
 | T2V 1024×576×121, flat wall and sky | 42.5 dB / 0.993 | — | — | — | 0.023 / 0.024 |
 
-Frames look the same; the differences are in fine, moving detail (strands of hair, the timing of a breaking wave), with
-no block artifacts on flat areas. Sparse attention costs some identity against the start image (ArcFace 0.01–0.09
-lower): later frames see the conditioning frame only through its centroids. Keeping the first latent frame exact for
-every query (a "sink") recovered a third to all of that, but made a stage-2 step up to 8.5 % slower (166 s instead of
-153 s at 32,640 tokens) and raised the background warping error in three of five I2V runs, with no visible difference
-in the clips, so it is not included.
+In these runs frames look the same; the differences are in fine, moving detail (strands of hair, the timing of a
+breaking wave), with no block artifacts on flat areas.
+
+**The content can change too, in text to video at least.** On quiet scenes (3 prompts × 3 seeds, 2.5 q4 pack, float16,
+576×1024×121, 9,216 stage-2 tokens, `1.0,1.25,1.5`), 5 of 9 sparse renders had an object that the dense render of the
+same seed did not have, or lacked one. In 4 of them the added object was a copy of the prompt's subject: a second cat,
+a second boat, one more apple. It stayed for the whole clip. PSNR does not show it: 34.6 dB with the second cat, 33.5 dB
+on a pair with the same objects.
+
+The first stage-2 step causes it. It runs at sigma 0.909, where part of the content is still open (the dense stage 2 also
+changes objects of the stage-1 preview). With the second cat, that step alone was enough to add it, and `0.5` on every
+step did not remove it. A dense first step did, on the three scenes tried (37.7–41.4 dB), and kept most of the gain: the
+three stage-2 steps took 235 s dense, 199 s sparse and 207 s with a dense first step (M2 Pro). A very negative
+threshold routes every block, so this needs no other option:
+
+```bash
+LTX2_SOL_TAU=-1000,1.25,1.5 ltx-2-mlx generate --distilled ...   # first stage-2 step dense
+```
+
+Use it, or leave the setting unset, when the number of objects matters or when a render must match a dense one. This is
+a limit of the method, not of the port: on q/k/v from such a render, NVIDIA's own Metal kernel gives the same output
+within 0.1–0.7 %, against 5–24 % between sparse and dense.
+
+Sparse attention costs some identity against the start image (ArcFace 0.01–0.09 lower): later frames see the
+conditioning frame only through its centroids. Keeping the first latent frame exact for every query (a "sink") recovered
+a third to all of that, but made a stage-2 step up to 8.5 % slower (166 s instead of 153 s at 32,640 tokens) and raised
+the background warping error in three of five I2V runs, with no visible difference in the clips, so it is not included.
 
 Tests: `tests/test_sparse_attention.py` (kernel vs dense at `tau = -inf` and vs a plain-MLX Sol reference at finite
 tau, routing rules, sigma-to-tau selection, the frame size, the module guards, the model and streamed wiring, the

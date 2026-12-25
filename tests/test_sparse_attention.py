@@ -171,6 +171,20 @@ def test_route_threshold_neighbours_and_temporal_blocks():
 # --- state --------------------------------------------------------------------------------------------------------
 
 
+def test_a_very_negative_tau_makes_only_its_step_dense(monkeypatch):
+    """The documented ``-1000,1.25,1.5``: the first stage-2 step is dense bit for bit, the others stay sparse."""
+    monkeypatch.setenv("LTX2_SOL_TAU", "-1000,1.25,1.5")
+    state = SparseAttentionState(taus=sol_taus_from_env(), sigmas=STAGE_2_SIGMAS)
+    q, k, v = _qkv(1280, mx.float16)
+    scale = 128**-0.5
+    dense = mx.fast.scaled_dot_product_attention(q, k, v, scale=scale).transpose(0, 2, 1, 3)
+    same = [
+        mx.array_equal(sparse_self_attention(q, k, v, scale, state.tau_for_sigma(s), 256), dense).item()
+        for s in STAGE_2_SIGMAS
+    ]
+    assert same == [True, False, False]
+
+
 def test_state_picks_the_tau_of_the_step_by_sigma():
     state = SparseAttentionState(taus=NVIDIA_TAUS, sigmas=STAGE_2_SIGMAS)
     assert [state.tau_for_sigma(s) for s in STAGE_2_SIGMAS] == list(NVIDIA_TAUS)
