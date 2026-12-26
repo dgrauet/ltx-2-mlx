@@ -112,11 +112,11 @@ class TestSigmaToTimestep:
 
         t = sigma_to_timestep(0.5)
         assert t.shape == (1,)
-        assert t.dtype == mx.bfloat16
+        assert t.dtype == mx.float32
 
     def test_value_matches(self):
         t = sigma_to_timestep(0.75)
-        assert abs(float(t[0]) - 0.75) < 0.01  # bfloat16 precision
+        assert float(t[0]) == 0.75
 
     def test_zero(self):
         t = sigma_to_timestep(0.0)
