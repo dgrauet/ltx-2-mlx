@@ -173,6 +173,6 @@ def sigma_to_timestep(sigma: float) -> mx.array:
         sigma: Noise level.
 
     Returns:
-        Timestep as (1,) array.
+        Timestep as (1,) float32 array.
     """
-    return mx.array([sigma], dtype=mx.bfloat16)
+    return mx.array([sigma], dtype=mx.float32)
