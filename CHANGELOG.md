@@ -13,6 +13,12 @@ stability guarantees.
 ## [0.19.2](https://github.com/dgrauet/ltx-2-mlx/compare/v0.19.1...v0.19.2) (2026-12-29)
 
 
+### Existing renders that change
+
+With the same seed and settings, renders differ from 0.19.1 in every pipeline, on LTX-2.3 and LTX-2.5: the model now receives the exact noise level of each step, where it used to be rounded (992 instead of 993.75 on the second distilled step). On the distilled renders that were compared, the result is closer to Lightricks' own code, with the same speed and memory ([#285](https://github.com/dgrauet/ltx-2-mlx/issues/285)).
+
+LoRAs trained with ltx-trainer 0.19.1 or earlier learned on the rounded values. They have not been tested with this release.
+
 ### Bug Fixes
 
 * **transformer:** pass the exact timestep to the DiT, like upstream ([#285](https://github.com/dgrauet/ltx-2-mlx/issues/285)) ([2c99f85](https://github.com/dgrauet/ltx-2-mlx/commit/2c99f859348cb2d0bc21427979a71823a63a7604))
