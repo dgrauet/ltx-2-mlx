@@ -10,6 +10,26 @@ version: breaking changes bump `y`, additive changes bump `z`. See
 [`docs/PIPELINE_MATURITY.md`](docs/PIPELINE_MATURITY.md) for per-pipeline
 stability guarantees.
 
+## [0.19.2](https://github.com/dgrauet/ltx-2-mlx/compare/v0.19.1...v0.19.2) (2026-12-29)
+
+
+### Existing renders that change
+
+With the same seed and settings, renders differ from 0.19.1 in every pipeline, on LTX-2.3 and LTX-2.5: the model now receives the exact noise level of each step, where it used to be rounded (992 instead of 993.75 on the second distilled step). On the distilled renders that were compared, the result is closer to Lightricks' own code, with the same speed and memory ([#285](https://github.com/dgrauet/ltx-2-mlx/issues/285)).
+
+LoRAs trained with ltx-trainer 0.19.1 or earlier learned on the rounded values. They have not been tested with this release.
+
+### Bug Fixes
+
+* **transformer:** pass the exact timestep to the DiT, like upstream ([#285](https://github.com/dgrauet/ltx-2-mlx/issues/285)) ([2c99f85](https://github.com/dgrauet/ltx-2-mlx/commit/2c99f859348cb2d0bc21427979a71823a63a7604))
+
+
+### Documentation
+
+* document the slice flags and test the docs compared with the cli ([#283](https://github.com/dgrauet/ltx-2-mlx/issues/283)) ([f147311](https://github.com/dgrauet/ltx-2-mlx/commit/f147311b563b39b867bed91fca9bcb42d35237fd))
+* say that LTX2_SOL_TAU can add or remove an object ([#284](https://github.com/dgrauet/ltx-2-mlx/issues/284)) ([09df30a](https://github.com/dgrauet/ltx-2-mlx/commit/09df30a36c42d67145067b93da53b24e5faf270c))
+* say which AdaLN dedupe tests CI still skips ([#281](https://github.com/dgrauet/ltx-2-mlx/issues/281)) ([4bcbf54](https://github.com/dgrauet/ltx-2-mlx/commit/4bcbf54fa138ed5135ed2d3d6a6919486501b65f))
+
 ## [0.19.1](https://github.com/dgrauet/ltx-2-mlx/compare/v0.19.0...v0.19.1) (2026-12-24)
 
 
