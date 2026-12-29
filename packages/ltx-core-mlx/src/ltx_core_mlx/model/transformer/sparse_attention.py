@@ -95,7 +95,7 @@ class SparseAttentionState:
     calls: int = 0
 
     def tau_for_sigma(self, sigma: float) -> float | None:
-        """The tau of the step whose sigma is within 1e-2 of ``sigma`` (bfloat16 rounding), else ``None``."""
+        """The tau of the step whose sigma is within 1e-2 of ``sigma``, else ``None``."""
         if not self.sigmas:
             return None
         i = min(range(len(self.sigmas)), key=lambda j: abs(self.sigmas[j] - sigma))

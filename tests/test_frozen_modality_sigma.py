@@ -185,7 +185,7 @@ def adaln_inputs(monkeypatch):
 
 def _embeds(cfg: LTXModelConfig, sigma: float) -> tuple[mx.array, mx.array]:
     """Expected (prompt, gate) embeddings for ``sigma``, scaled as upstream."""
-    s = mx.array([sigma]).astype(mx.bfloat16)
+    s = mx.array([sigma])
     prompt = get_timestep_embedding(s * cfg.timestep_scale_multiplier, cfg.timestep_embedding_dim)
     factor = cfg.av_ca_timestep_scale_multiplier / cfg.timestep_scale_multiplier
     gate = get_timestep_embedding(s * cfg.timestep_scale_multiplier * factor, cfg.timestep_embedding_dim)

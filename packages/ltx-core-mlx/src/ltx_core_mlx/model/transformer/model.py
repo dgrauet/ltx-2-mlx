@@ -696,7 +696,7 @@ class LTXModel(nn.Module):
         Returns:
             ``(prompt_emb, gate_emb)``, each (B, timestep_embedding_dim).
         """
-        sigma = sigma.astype(mx.bfloat16)
+        sigma = sigma.astype(mx.float32)
         gate_emb = get_timestep_embedding(
             sigma * self.config.timestep_scale_multiplier * av_ca_factor,
             self.config.timestep_embedding_dim,
@@ -787,7 +787,7 @@ class LTXModel(nn.Module):
         """
         del audio_latent  # signature parity with __call__; not needed for gate
         video_latent = video_latent.astype(mx.bfloat16)
-        timestep = timestep.astype(mx.bfloat16)
+        timestep = timestep.astype(mx.float32)  # exact, like __call__
 
         video_hidden = self.patchify_proj(video_latent)
         video_hidden = apply_keyframes_absolute_embedding(
@@ -888,7 +888,7 @@ class LTXModel(nn.Module):
         # Arguments kept for the overflow guard's recompute (compute dtype only).
         call_args = {k: v for k, v in locals().items() if k != "self"} if self._compute_dtype is not None else None
         if self._sparse_attention is not None:
-            # Before the bfloat16 cast below: the tau is picked by matching this sigma against the step table.
+            # The tau is picked by matching this sigma against the step table.
             self._sparse_attention.prepare(timestep, video_positions)
         # Cast inputs to bfloat16 to match weight dtype and avoid mixed-precision
         # accumulation errors over 48 transformer blocks
@@ -918,7 +918,9 @@ class LTXModel(nn.Module):
         audio_hidden = self.audio_patchify_proj(audio_latent) if audio_latent is not None else None
 
         # --- Timestep embeddings ---
-        timestep = timestep.astype(mx.bfloat16)
+        # float32 like upstream: bfloat16 would turn the distilled timestep 993.75 into 992, and the sinusoidal
+        # embedding tells them apart.
+        timestep = timestep.astype(mx.float32)
         t_emb = self._embed_timestep_scalar(timestep)
 
         # AV cross-attention gate uses a different timestep scale (default 1, not 1000).

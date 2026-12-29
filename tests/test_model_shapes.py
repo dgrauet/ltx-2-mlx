@@ -335,13 +335,13 @@ class TestLTXModelGateSignal:
         B, Nv, Na = 1, 4, 2
         video_latent = mx.random.normal((B, Nv, 128))
         audio_latent = mx.random.normal((B, Na, 128))
-        timestep = mx.array([0.7], dtype=mx.bfloat16)
+        timestep = mx.array([0.7])
 
         gate = model.compute_gate_signal(video_latent, audio_latent, timestep)
 
         # Replicate the prelude manually and call block 0's helper.
         v_hidden = model.patchify_proj(video_latent.astype(mx.bfloat16))
-        t_emb = model._embed_timestep_scalar(timestep.astype(mx.bfloat16))
+        t_emb = model._embed_timestep_scalar(timestep)
         video_adaln_emb, _ = model.adaln_single(t_emb)
         ref = model.transformer_blocks[0].compute_video_normed_sa(v_hidden, video_adaln_emb)
 

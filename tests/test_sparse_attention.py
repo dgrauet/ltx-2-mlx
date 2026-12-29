@@ -188,7 +188,7 @@ def test_a_very_negative_tau_makes_only_its_step_dense(monkeypatch):
 def test_state_picks_the_tau_of_the_step_by_sigma():
     state = SparseAttentionState(taus=NVIDIA_TAUS, sigmas=STAGE_2_SIGMAS)
     assert [state.tau_for_sigma(s) for s in STAGE_2_SIGMAS] == list(NVIDIA_TAUS)
-    # the sampler's sigma may arrive bfloat16-rounded
+    # a caller's sigma may be bfloat16-rounded
     rounded = mx.array(STAGE_2_SIGMAS).astype(mx.bfloat16).astype(mx.float32).tolist()
     assert [state.tau_for_sigma(s) for s in rounded] == list(NVIDIA_TAUS)
     assert state.tau_for_sigma(1.0) is None  # not a step of this table: dense

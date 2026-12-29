@@ -75,9 +75,9 @@ def _compute_per_token_timesteps(
         denoise_mask: (B, N, 1) mask.
 
     Returns:
-        Per-token timesteps (B, N).
+        Per-token timesteps (B, N), float32: a bfloat16 mask would round sigma.
     """
-    return (denoise_mask * sigma).squeeze(-1)
+    return (denoise_mask.astype(mx.float32) * sigma).squeeze(-1)
 
 
 def _frozen_sigma_kwargs(video_state: LatentState, audio_state: LatentState, batch_size: int) -> dict:
@@ -97,9 +97,9 @@ def _frozen_sigma_kwargs(video_state: LatentState, audio_state: LatentState, bat
     """
     kwargs: dict = {}
     if video_state.frozen:
-        kwargs["video_sigma"] = mx.zeros((batch_size,), dtype=mx.bfloat16)
+        kwargs["video_sigma"] = mx.zeros((batch_size,), dtype=mx.float32)
     if audio_state.frozen:
-        kwargs["audio_sigma"] = mx.zeros((batch_size,), dtype=mx.bfloat16)
+        kwargs["audio_sigma"] = mx.zeros((batch_size,), dtype=mx.float32)
     return kwargs
 
 
@@ -234,7 +234,7 @@ def denoise_loop(
 
     for step_idx, (sigma, sigma_next) in enumerate(iterator):
         # Build sigma / per-token timesteps
-        sigma_arr = mx.array([sigma], dtype=mx.bfloat16)
+        sigma_arr = mx.array([sigma], dtype=mx.float32)
         B = video_x.shape[0]
 
         call_kwargs: dict = dict(
@@ -414,7 +414,7 @@ def _ancestral_euler_denoising_loop(
     mx.random.seed(noise_seed)
 
     for step_idx, (sigma, sigma_next) in enumerate(iterator):
-        sigma_arr = mx.array([sigma], dtype=mx.bfloat16)
+        sigma_arr = mx.array([sigma], dtype=mx.float32)
         B = video_x.shape[0]
         terminal_step = sigma_next == 0
 
@@ -875,7 +875,7 @@ def res2s_denoise_loop(
             def run_pass(_label, kwargs):
                 return model(**kwargs)
 
-        sig_arr = mx.array([sig], dtype=mx.bfloat16)
+        sig_arr = mx.array([sig], dtype=mx.float32)
         B = v_x.shape[0]
         base_kwargs: dict = dict(
             video_latent=v_x.astype(mx.bfloat16),
@@ -994,7 +994,7 @@ def res2s_denoise_loop(
         gate_signal = None
         if tap is not None or teacache is not None:
             B_v = video_x.shape[0]
-            sig_arr = mx.array([sigma], dtype=mx.bfloat16)
+            sig_arr = mx.array([sigma], dtype=mx.float32)
             stage1_video_timesteps = (
                 _compute_per_token_timesteps(sigma, video_state.denoise_mask) if not video_uniform else None
             )
@@ -1271,7 +1271,7 @@ def guided_denoise_loop(
             continue
 
         # Build common model kwargs
-        sigma_arr = mx.array([sigma], dtype=mx.bfloat16)
+        sigma_arr = mx.array([sigma], dtype=mx.float32)
         B = video_x.shape[0]
 
         base_kwargs: dict = dict(
