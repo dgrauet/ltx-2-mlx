@@ -13,6 +13,12 @@ stability guarantees.
 ## [0.19.3](https://github.com/dgrauet/ltx-2-mlx/compare/v0.19.2...v0.19.3) (2026-12-31)
 
 
+### Existing renders that change
+
+Renders made with `--low-ram` can differ from 0.19.2 for the same seed and settings: they now give exactly the video and audio of a render without the flag ([#286](https://github.com/dgrauet/ltx-2-mlx/issues/286)). The rounding of one operation differed, so neither version is more accurate, and speed and memory do not change. Renders without `--low-ram` do not change.
+
+Checked with `generate --distilled` on the q4 packs of LTX-2.3 and LTX-2.5: text to video, image to video, NAG, and a LoRA on 2.3. Not checked with real renders: q8 and bf16 packs, the other pipelines.
+
 ### Bug Fixes
 
 * **core:** make --low-ram renders identical to resident ones ([#286](https://github.com/dgrauet/ltx-2-mlx/issues/286)) ([9b1a345](https://github.com/dgrauet/ltx-2-mlx/commit/9b1a3454c706b70c99f96ce7bacdfee4f0038bc8))
