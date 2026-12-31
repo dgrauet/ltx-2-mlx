@@ -180,7 +180,7 @@ LTX-2.3 bf16 distilled, 480x704x33: confirmed runs end-to-end on M2 Pro 32 GB. W
 - `hdr-ic-lora` (HDR LoRA as a `BlockLoraSource`)
 - `retake` / `extend` (dev model + CFG; mirrors upstream RetakePipeline's `offload_mode`), `retake --distilled` and `extend --distilled`
 
-`lipdub` inherits the `ic-lora` path (its LoRA attaches as a `BlockLoraSource`). Validated on 2.3 q8 with the DubIt LoRA (576×320, 73-frame speaking reference, seed 5): 334 s streamed vs 305 s resident, 42.6 dB between the two outputs (the compiled-block ULP difference); at this small size the run's peak footprint (13.4 GB both) is set by text encoding, not the transformer.
+`lipdub` inherits the `ic-lora` path (its LoRA attaches as a `BlockLoraSource`). Validated on 2.3 q8 with the DubIt LoRA (576×320, 73-frame speaking reference, seed 5): 334 s streamed vs 305 s resident, 42.6 dB between the two outputs (measured when the compiled block still rounded the attention gate differently, see Limitations); at this small size the run's peak footprint (13.4 GB both) is set by text encoding, not the transformer.
 
 Validated runs on M2 Pro 32 GB:
 - bf16 HQ at 480x704x97 (4 sec): 49:38 — would OOM without streaming.
@@ -196,7 +196,7 @@ For `ic-lora`, each control LoRA is attached as a ``BlockLoraSource`` to the str
 ### Limitations
 
 - Bind-time fusion at custom strength is slower than the strength-1.0 swap path: dequantize + re-quantize for every linear in every block, every step. ~50ms per linear × ~50 linears × 48 blocks × num_forward_passes. For 30 stage-1 steps this adds noticeable wall-clock. For typical strengths between 0.8 and 1.2 the strength-1.0 swap output is visually indistinguishable, so prefer it when possible.
-- The compiled-block forward differs from eager by ~1 fp32 ULP (kernel fusion). `tests/test_block_streaming.py::test_wrapper_matches_baseline` uses `mx.allclose(atol=1e-5, rtol=1e-5)` to capture this.
+- The compiled block gives the bits of the eager one: a streamed render is identical to a resident one. This relies on keeping every function whose rounding depends on its kernel out of `mx.compile`'s fused kernels: the attention gate's `sigmoid` sits between two layout ops for that reason (fused, it differed by 1 fp32 ULP, which the 2.5 ancestral sampler amplified to 23-24 dB between the two renders). `tests/test_compiled_block_bits.py` checks it at the model's head sizes; for sizes without a dedicated MLX attention kernel (the tiny models of `tests/test_block_streaming.py`) the attention itself differs by about 1 ULP.
 
 ### Key Files
 
