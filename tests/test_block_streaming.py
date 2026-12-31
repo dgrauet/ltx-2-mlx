@@ -248,8 +248,8 @@ class TestStreamingLTXModel:
             baseline_v, baseline_a = model(**common)
             streamed_v, streamed_a = wrapped(**common)
             mx.eval(baseline_v, baseline_a, streamed_v, streamed_a)
-            # mx.compile fuses kernels, so the streamed output differs
-            # from the eager baseline by ~1 fp32 ULP.
+            # At these tiny head sizes MLX composes the attention from separate ops, which mx.compile
+            # fuses: ~1 fp32 ULP. The model's head sizes are bit-exact (test_compiled_block_bits.py).
             assert mx.allclose(baseline_v, streamed_v, atol=1e-5, rtol=1e-5).item()
             assert mx.allclose(baseline_a, streamed_a, atol=1e-5, rtol=1e-5).item()
             streamer.close()

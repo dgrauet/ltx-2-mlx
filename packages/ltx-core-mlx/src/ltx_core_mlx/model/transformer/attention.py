@@ -219,9 +219,12 @@ class Attention(nn.Module):
         # value projection an STG-perturbed sample falls back to (below) stays ungated, as upstream
         # since v1.6.0 (the gate used to be applied after the blend, to the bypassed values too).
         if self.to_gate_logits is not None:
-            gate_logits = self.to_gate_logits(x)  # (B, N, num_heads)
-            gate = 2.0 * mx.sigmoid(gate_logits)
-            out = out * gate.transpose(0, 2, 1)[:, :, :, None]  # (B, heads, N, 1)
+            # Layout ops on both sides of the sigmoid keep it in MLX's own kernel: under mx.compile (the --low-ram
+            # block) it would otherwise be fused with the bias add and the scaling, and that generated kernel can
+            # round it differently, so a streamed render would drift from a resident one.
+            gate_logits = self.to_gate_logits(x).transpose(0, 2, 1)  # (B, num_heads, N)
+            gate = mx.sigmoid(gate_logits)[:, :, :, None]
+            out = out * (2.0 * gate)  # (B, heads, N, 1)
 
         # STG perturbation: blend the gated attention output with the value projection
         # Reference: out = attn_out * mask + v * (1 - mask)
