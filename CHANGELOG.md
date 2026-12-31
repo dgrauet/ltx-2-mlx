@@ -10,6 +10,13 @@ version: breaking changes bump `y`, additive changes bump `z`. See
 [`docs/PIPELINE_MATURITY.md`](docs/PIPELINE_MATURITY.md) for per-pipeline
 stability guarantees.
 
+## [0.19.3](https://github.com/dgrauet/ltx-2-mlx/compare/v0.19.2...v0.19.3) (2026-12-31)
+
+
+### Bug Fixes
+
+* **core:** make --low-ram renders identical to resident ones ([#286](https://github.com/dgrauet/ltx-2-mlx/issues/286)) ([9b1a345](https://github.com/dgrauet/ltx-2-mlx/commit/9b1a3454c706b70c99f96ce7bacdfee4f0038bc8))
+
 ## [0.19.2](https://github.com/dgrauet/ltx-2-mlx/compare/v0.19.1...v0.19.2) (2026-12-29)
 
 
