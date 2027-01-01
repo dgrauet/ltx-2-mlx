@@ -10,6 +10,13 @@ version: breaking changes bump `y`, additive changes bump `z`. See
 [`docs/PIPELINE_MATURITY.md`](docs/PIPELINE_MATURITY.md) for per-pipeline
 stability guarantees.
 
+## [0.19.4](https://github.com/dgrauet/ltx-2-mlx/compare/v0.19.3...v0.19.4) (2027-01-01)
+
+
+### Bug Fixes
+
+* **pipelines:** keep the video unchanged when previews are on ([#288](https://github.com/dgrauet/ltx-2-mlx/issues/288)) ([de187b0](https://github.com/dgrauet/ltx-2-mlx/commit/de187b0df59596f29a5fbe33f5c7e63e6413c4f6))
+
 ## [0.19.3](https://github.com/dgrauet/ltx-2-mlx/compare/v0.19.2...v0.19.3) (2026-12-31)
 
 
