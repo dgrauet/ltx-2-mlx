@@ -294,6 +294,23 @@ def denoise_loop(
 # --- Ancestral (SDE) Euler sampler ---
 
 
+class _NoiseGenerator:
+    """A private noise stream, the counterpart of upstream's ``torch.Generator(...).manual_seed(seed)``.
+
+    Draws the same numbers as ``mx.random.seed(seed)`` followed by unkeyed draws, but nothing outside can
+    move it. MLX's global generator is shared: building an ``nn`` module draws initial weights from it, so a
+    step hook that loads the VAE decoder (stepwise previews) used to change the noise of the next steps.
+    """
+
+    def __init__(self, seed: int) -> None:
+        self._key = mx.random.key(seed)
+
+    def normal(self, shape: tuple[int, ...]) -> mx.array:
+        """Draw the next float32 standard-normal tensor of the stream."""
+        self._key, draw_key = mx.random.split(self._key)
+        return mx.random.normal(shape, key=draw_key)
+
+
 # Per-modality step of the ancestral driver, called as
 # ``step_fn(sample=, denoised_sample=, step_index=, noise=, uncond_denoised=)``.
 AncestralStepFn = Callable[..., mx.array]
@@ -330,12 +347,12 @@ def _ancestral_euler_denoising_loop(
     the sample with ``step_fn`` instead of a plain Euler step.
 
     Noise semantics (upstream-iso):
-      - ``mx.random.seed(noise_seed)`` is set once before the loop (MLX
-        translation of the single upstream generator); each step draws the
-        video noise first, then the audio noise, so the random sequence
-        stays consistent across modalities.
-      - Noise is drawn raw: ``mx.random.normal(shape).astype(mx.float32)`` —
-        no channel-wise normalization (that variant is reserved for res2s).
+      - The loop owns one generator seeded with ``noise_seed``
+        (:class:`_NoiseGenerator`, like upstream's), so ``on_step`` cannot move
+        it; each step draws the video noise first, then the audio noise, so the
+        random sequence stays consistent across modalities.
+      - Noise is drawn raw, in float32: no channel-wise normalization (that
+        variant is reserved for res2s).
       - Stepping happens in float32. On a terminal sigma (``sigma_next ==
         0``) the latent short-circuits to the (already mask-blended) x0
         prediction. Otherwise ``step_fn`` advances the sample and, only when
@@ -411,7 +428,7 @@ def _ancestral_euler_denoising_loop(
     video_uniform = _is_uniform_mask(video_state.denoise_mask)
     audio_uniform = _is_uniform_mask(audio_state.denoise_mask)
 
-    mx.random.seed(noise_seed)
+    generator = _NoiseGenerator(noise_seed)
 
     for step_idx, (sigma, sigma_next) in enumerate(iterator):
         sigma_arr = mx.array([sigma], dtype=mx.float32)
@@ -472,8 +489,8 @@ def _ancestral_euler_denoising_loop(
                 audio_uncond = apply_denoise_mask(audio_uncond, audio_state.clean_latent, audio_state.denoise_mask)
 
             # Video draw first, then audio, from the same seeded generator.
-            video_noise = mx.random.normal(video_x.shape).astype(mx.float32) if draw_noise else None
-            audio_noise = mx.random.normal(audio_x.shape).astype(mx.float32) if draw_noise else None
+            video_noise = generator.normal(video_x.shape) if draw_noise else None
+            audio_noise = generator.normal(audio_x.shape) if draw_noise else None
 
             video_x_next = step_fn(
                 sample=video_x.astype(mx.float32),
