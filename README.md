@@ -293,6 +293,8 @@ Each file is written **once and never rewritten**, so write cost stays linear in
 count. Play them back to back for the full progression: the same motion span replayed at
 each step, sharpening as the denoise converges.
 
+Previews never change the generated video: the same seed gives the same result with or without them.
+
 #### Why a window rather than a single frame
 
 The VAE upsamples time 8x, so `N` latent frames decode to `8N-7` pixel frames. A single

@@ -6,6 +6,7 @@ diffusion_steps.py:43-107 ligne à ligne.
 """
 
 import mlx.core as mx
+import mlx.nn as nn
 import pytest
 
 from ltx_core_mlx.components.diffusion_steps import (
@@ -207,6 +208,55 @@ def test_loop_determinism_and_seed_sensitivity():
         sigmas, stepper=stepper, noise_seed=7, **_common_loop_kwargs(video_state, audio_state, transformer)
     )
     assert not mx.array_equal(out_a.video_latent, out_c.video_latent).item()
+
+
+def test_step_hook_using_the_global_generator_does_not_change_the_result():
+    # A live preview loads the VAE decoder from ``on_step``, and building its layers
+    # draws initial weights from MLX's global generator. The loop has its own noise
+    # stream, like upstream's ``torch.Generator``, so the result must not move.
+    sigmas = [1.0, 0.6, 0.3, 0.0]
+    stepper = EulerAncestralDiffusionStep(eta=1.0)
+    video_state, audio_state, transformer = _stub_transformer_and_states()
+    kwargs = _common_loop_kwargs(video_state, audio_state, transformer)
+    global_state_moved = []
+
+    def on_step(*_args):
+        before = mx.random.state[0].tolist()
+        nn.Linear(4, 4)
+        global_state_moved.append(mx.random.state[0].tolist() != before)
+
+    plain = euler_ancestral_denoising_loop(sigmas, stepper=stepper, noise_seed=42, **kwargs)
+    hooked = euler_ancestral_denoising_loop(sigmas, stepper=stepper, noise_seed=42, on_step=on_step, **kwargs)
+
+    assert global_state_moved == [True] * 3  # the hook really disturbs the global generator
+    assert mx.array_equal(plain.video_latent, hooked.video_latent).item()
+    assert mx.array_equal(plain.audio_latent, hooked.audio_latent).item()
+
+
+def test_noise_is_the_sequence_of_a_freshly_seeded_global_generator():
+    # Existing renders depend on these exact numbers: video then audio at each step,
+    # as drawn after ``mx.random.seed(noise_seed)``.
+    sigmas = [1.0, 0.6, 0.3, 0.0]
+    video_state, audio_state, transformer = _stub_transformer_and_states()
+    drawn = []
+
+    class _RecordingStep(EulerAncestralDiffusionStep):
+        def step(self, *, noise=None, **kwargs):
+            drawn.append(noise)
+            return super().step(noise=noise, **kwargs)
+
+    euler_ancestral_denoising_loop(
+        sigmas,
+        stepper=_RecordingStep(eta=1.0),
+        noise_seed=42,
+        **_common_loop_kwargs(video_state, audio_state, transformer),
+    )
+
+    mx.random.seed(42)
+    expected = [mx.random.normal(s.latent.shape) for _ in range(2) for s in (video_state, audio_state)]
+    assert len(drawn) == len(expected)
+    for got, want in zip(drawn, expected):
+        assert mx.array_equal(got, want).item()
 
 
 def test_preserved_tokens_stay_clean_after_renoise():
