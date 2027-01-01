@@ -13,6 +13,12 @@ stability guarantees.
 ## [0.19.4](https://github.com/dgrauet/ltx-2-mlx/compare/v0.19.3...v0.19.4) (2027-01-01)
 
 
+### Existing renders that change
+
+Distilled LTX-2.5 renders made with stepwise previews (`--stepwise-image-output-dir`, or `pipeline.stepwise` in an app) can differ from 0.19.3 for the same seed and settings: they now give exactly the video and audio of a render without previews ([#288](https://github.com/dgrauet/ltx-2-mlx/issues/288)). The same goes for `ic-lora --sampler euler_ancestral_cfg_pp`. Renders without previews do not change.
+
+Checked on the q4 packs: `generate --distilled` on LTX-2.5 (text to video, image to video) and on LTX-2.3, and `ic-lora` with the CFG++ sampler on LTX-2.3. Not checked with real renders: `--dfr`, q8 and bf16 packs.
+
 ### Bug Fixes
 
 * **pipelines:** keep the video unchanged when previews are on ([#288](https://github.com/dgrauet/ltx-2-mlx/issues/288)) ([de187b0](https://github.com/dgrauet/ltx-2-mlx/commit/de187b0df59596f29a5fbe33f5c7e63e6413c4f6))
